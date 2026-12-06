@@ -648,6 +648,158 @@ class TestSite(Base):
         self.assertEqual(site.render_unit(units[0], "Judul baru yang gak aneh"), "'Judul baru yang gak aneh'")
 
 
+# ─────────────────────────── calques of English idioms (1.1.0) ───────────────────────────
+
+CALQUE_TEXT = "Ini baru ujung gunung es.\nGw kerjain dulu hari ini.\nLo gak perlu khawatir soal itu."
+
+
+def calque_judge(text, kind, context, findings, guide):
+    """Happy judge with one catch: the calque 'ujung gunung es' (score 5, but a calque)."""
+    if "ujung gunung es" in text:
+        return {"natural": True, "score": 5, "issues": [], "rewrite": "FULL REWRITE THAT MUST NOT BE USED",
+                "calques": [{"quote": "ujung gunung es", "english_idiom": "tip of the iceberg",
+                             "intent": "baru sebagian kecil", "fix": "sebagian kecil doang"}]}
+    return judge_ok(text, kind, context, findings, guide)
+
+
+class TestCalques(Base):
+    def test_calque_fails_at_score_5(self):
+        r = idgate.check(CALQUE_TEXT, "post", judge_fn=calque_judge)
+        self.assertEqual(r["judge"]["score"], 5)
+        self.assertFalse(r["pass"])
+        self.assertIn("calque", r["reason"])
+        self.assertIn("tip of the iceberg", r["reason"])
+        self.assertEqual(r["judge"]["calques"][0]["quote"], "ujung gunung es")
+
+    def test_surgical_patch_replaces_only_the_flagged_phrase(self):
+        g = idgate.gate(CALQUE_TEXT, "post", judge_fn=calque_judge)
+        self.assertTrue(g["passed"], g["report"]["reason"])
+        self.assertEqual(g["final_text"], CALQUE_TEXT.replace("ujung gunung es", "sebagian kecil doang"))
+        self.assertEqual(g["report"]["history"][0]["fix_mode"], "patch_calque")
+        self.assertNotIn("FULL REWRITE", g["final_text"])
+
+    def test_patch_keeps_a_leading_capital(self):
+        t = "Ujung gunung es itu baru kelihatan. Gw lanjut besok."
+
+        def j(text, kind, ctx, findings, guide):
+            if "Ujung gunung es" in text:
+                return {"natural": True, "score": 5, "issues": [], "rewrite": text,
+                        "calques": [{"quote": "Ujung gunung es", "english_idiom": "tip of the iceberg",
+                                     "intent": "", "fix": "sebagian kecil"}]}
+            return judge_ok(text, kind, ctx, findings, guide)
+        g = idgate.gate(t, "post", judge_fn=j)
+        self.assertTrue(g["passed"])
+        self.assertTrue(g["final_text"].startswith("Sebagian kecil itu baru kelihatan."))
+
+    def test_falls_back_to_full_rewrite_when_quote_is_not_found(self):
+        def j(text, kind, ctx, findings, guide):
+            if "ujung gunung es" in text:
+                return {"natural": True, "score": 5, "issues": [], "rewrite": text.replace("ujung gunung es", "sebagian kecil"),
+                        "calques": [{"quote": "ujung gunung es!!", "english_idiom": "x", "intent": "", "fix": "y"}]}
+            return judge_ok(text, kind, ctx, findings, guide)
+        g = idgate.gate(CALQUE_TEXT, "post", judge_fn=j)
+        self.assertTrue(g["passed"])
+        self.assertNotIn("fix_mode", g["report"]["history"][0])
+        self.assertIn("sebagian kecil", g["final_text"])
+
+    def test_low_score_uses_the_full_rewrite_not_a_patch(self):
+        def j(text, kind, ctx, findings, guide):
+            if "ujung gunung es" in text:
+                return {"natural": False, "score": 2, "issues": [{"quote": "Gw kerjain", "why": "x", "fix": "Gw bikin"}],
+                        "rewrite": text.replace("ujung gunung es", "sebagian kecil"),
+                        "calques": [{"quote": "ujung gunung es", "english_idiom": "x", "intent": "", "fix": "sebagian kecil"}]}
+            return judge_ok(text, kind, ctx, findings, guide)
+        g = idgate.gate(CALQUE_TEXT, "post", judge_fn=j)
+        self.assertTrue(g["passed"])
+        self.assertNotIn("fix_mode", g["report"]["history"][0])
+        self.assertIn("Gw kerjain", g["final_text"])  # the issue was not patched: the judge rewrite was used
+
+    def test_calque_fix_may_add_a_negation_only_if_the_fix_has_it(self):
+        t = "Gw mau nembus kebisingan. Gw mulai besok."
+
+        def j(fix):
+            def judge(text, kind, ctx, findings, guide):
+                if "nembus kebisingan" in text:
+                    return {"natural": True, "score": 5, "issues": [], "rewrite": text,
+                            "calques": [{"quote": "nembus kebisingan", "english_idiom": "cut through the noise",
+                                         "intent": "biar kelihatan", "fix": fix}]}
+                return judge_ok(text, kind, ctx, findings, guide)
+            return judge
+        # the fix itself contains "gak": allowed
+        g = idgate.gate(t, "post", judge_fn=j("biar gak tenggelam di tengah ramainya konten"), use_cache=False)
+        self.assertTrue(g["passed"], g["report"]["reason"])
+        self.assertIn("gak tenggelam", g["final_text"])
+        # a rewrite that adds a "gak" the fix does not have is still rejected
+        self.assertTrue(core.rewrite_problems("Gw mau tampil.", "Gw gak mau tampil."))
+        self.assertEqual(core.rewrite_problems("Gw mau tampil.", "Gw gak mau tampil.", neg_allow=1), [])
+
+    def test_lexicon_block_catches_a_known_calque(self):
+        for text, rule in [("Taruhan gw: dalam setahun AI bakal ngubah kerjaan lo.", "kalke_my_bet_is"),
+                           ("Gw melompati sarapan tadi pagi.", "kalke_skip_lompat"),
+                           ("Gw ingin menggandakan usaha di konten video.", None)]:  # a warn: a hint for the judge
+            with self.subTest(text=text):
+                r = idgate.check(text, "post", judge_fn=judge_ok)
+                if rule:
+                    self.assertFalse(r["pass"])
+                    self.assertIn(rule, r["blocking"])
+                else:
+                    self.assertTrue(any(f["rule"].startswith("kalke_") for f in r["lint"]))
+
+    def test_lexicon_can_be_switched_off(self):
+        os.environ["IDGATE_KALKE"] = "0"
+        try:
+            self.assertEqual([f for f in idgate.lint("Taruhan gw: dalam setahun AI menang.", "post")
+                              if f["rule"].startswith("kalke_")], [])
+        finally:
+            os.environ.pop("IDGATE_KALKE", None)
+        self.assertTrue(idgate.blocking(idgate.lint("Taruhan gw: dalam setahun AI menang.", "post")))
+
+    def test_english_terms_left_in_english_are_not_calques(self):
+        t = "Gw skip sarapan. Kita double down di jalur ini, stop, atau new bet?"
+        self.assertEqual([f for f in idgate.lint(t, "post") if f["rule"].startswith("kalke_")], [])
+        r = idgate.check(t, "post", judge_fn=judge_ok)
+        self.assertTrue(r["pass"], r["reason"])
+        self.assertEqual(r["judge"]["calques"], [])
+
+    def test_old_format_judge_answer_still_works(self):
+        v = core.normalize_verdict({"natural": True, "score": 5, "issues": [], "rewrite": "x"})
+        self.assertEqual(v["calques"], [])
+        r = idgate.check("Cuma tiga langkah.", "post", judge_fn=judge_ok)  # judge_ok has no `calques` key
+        self.assertTrue(r["pass"], r["reason"])
+        # junk entries are dropped, the english_idiom alias works
+        v = core.normalize_verdict({"natural": True, "score": 5, "calques": ["x", {"quote": ""},
+                                    {"quote": "a", "english": "b", "fix": "c"}]})
+        self.assertEqual(v["calques"], [{"quote": "a", "english_idiom": "b", "intent": "", "fix": "c"}])
+
+    def test_lexicon_file_is_clean(self):
+        with open(core.KALKE_PATH, encoding="utf-8") as fh:
+            raw = fh.read()
+        self.assertNotRegex(raw, "[\u2014\u2013]")
+        rules = json.loads(raw)["rules"]
+        ids = [r["id"] for r in rules]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(i.startswith("kalke_") for i in ids))
+        self.assertGreater(len([r for r in rules if r["severity"] == "block"]), 30)
+        for r in rules:
+            for k in ("id", "english", "pattern", "severity", "why", "fix", "example_bad", "example_good"):
+                self.assertTrue(r.get(k), (r["id"], k))
+
+    def test_cli_calque_end_to_end(self):
+        base = ["--judge", "command", "--judge-cmd", FAKE_CMD, "--text", CALQUE_TEXT]
+        bad = self.run_cli("check", *base)
+        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+        self.assertIn("[calque]", bad.stdout)
+        gate = self.run_cli("gate", *base)
+        self.assertEqual(gate.returncode, 0, gate.stdout + gate.stderr)
+        self.assertIn("baru sebagian kecil", gate.stdout)
+        self.assertIn("Gw kerjain dulu hari ini.", gate.stdout)
+
+    def test_cli_old_format_judge(self):
+        r = self.run_cli("check", "--judge", "command", "--judge-cmd", FAKE_CMD, "--text", "Cuma tiga langkah.",
+                         env={"FAKE_JUDGE_OLD": "1"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 # ─────────────────────────── live ───────────────────────────
 
 @unittest.skipUnless(LIVE, "live: set IDGATE_LIVE=1 (calls the real claude CLI)")

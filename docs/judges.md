@@ -36,13 +36,15 @@ Plain `urllib` against the Messages API, no SDK. `ANTHROPIC_BASE_URL` points it 
 The command gets the whole prompt on stdin and must print one JSON object:
 
 ```json
-{"natural": false, "score": 2, "issues": [{"quote": "Tiga langkah, udah.", "why": "punchline iklan", "fix": "Cuma tiga langkah."}], "rewrite": "Cuma tiga langkah."}
+{"natural": false, "score": 2, "calques": [], "issues": [{"quote": "Tiga langkah, udah.", "why": "punchline iklan", "fix": "Cuma tiga langkah."}], "rewrite": "Cuma tiga langkah."}
 ```
 
 ```bash
 idgate check --judge command --judge-cmd "ollama run qwen3:32b" --file draft.md
 IDGATE_JUDGE=command IDGATE_JUDGE_CMD="python3 my_judge.py" idgate site locales
 ```
+
+`calques` is optional: an answer without it, as written by a 1.0 judge, counts as no calques. Add it when your judge can do the back-translation test ([how it works](how-it-works.md#calques-of-english-idioms)); each item is `{quote, english_idiom, intent, fix}`.
 
 Exit code other than 0, or output with no JSON object, is `judge_unavailable`. One retry is made when the output is not valid JSON. [`tests/fake_judge.py`](../tests/fake_judge.py) is a complete offline example.
 

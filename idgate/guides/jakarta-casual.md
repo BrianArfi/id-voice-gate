@@ -54,6 +54,33 @@ Pakai "gak" atau "nggak", pilih satu per halaman. Jangan ganti-ganti.
 
 **Tes paling gampang:** bacain keras-keras. Kalau temen kantor lo di Jakarta gak bakal ngomong kalimat itu ke lo, tulis ulang.
 
+## 6b. Kalke idiom Inggris
+
+Idiom atau metafora Inggris yang diterjemahin kata per kata. Kata-katanya ada di KBBI, tapi orang Jakarta gak pernah merangkainya buat maksud itu, jadi pembaca harus nerjemahin balik ke Inggris dulu baru ngerti. Satu kalke aja udah bikin teks gagal, berapa pun skornya.
+
+- **Tes terjemah balik:** terjemahin frasanya kata per kata ke Inggris. Kalau jadinya idiom Inggris, dan orang sini bakal bilang maksud yang sama pakai kata lain, itu kalke. Daftar di bawah cuma contoh. Metafora yang belum ada di daftar juga kena.
+- **Benerinnya: ganti maksudnya, bukan katanya.** Tanya dulu "maksudnya apa?", lalu pakai ungkapan yang orang sini pakai buat maksud itu. Struktur kalimat tetap, yang diganti cuma frasa kalkenya. Ganti pakai sinonim terjemahan yang sama tetap salah (menggandakan jadi melipatgandakan).
+- **Istilah kerja yang orang kantoran emang ucapin dalam Inggris boleh dibiarin Inggris:** double down, new bet, skip, feedback loop. Jadi jalannya dua: ungkapan Indonesia buat maksudnya, atau istilah Inggris aslinya. Terjemahan kata per kata gak pernah boleh.
+- **Bukan kalke:** kata Inggris yang dibiarin Inggris ("gw skip dulu", "make sense sih", "worth it gak?"). Idiom Indonesia asli yang kebetulan mirip juga aman: "taruhan nyawa", "dipertaruhkan", "sinyal HP", "pada akhirnya" buat nyeritain kejadian.
+
+| Inggris | Kalke (jangan) | Ganti (gw/lo, struktur tetap) |
+| :--- | :--- | :--- |
+| double down | menggandakan usaha, gandain komitmen | tancap gas di jalur yang sama, makin serius di situ, atau "double down" |
+| my bet is, new bet | taruhan gw, gw bertaruh kalau, taruhan baru | feeling gw, tebakan gw, atau "new bet" |
+| skip (makan, meeting) | melompati sarapan, lompatin meeting | gak sarapan, skip meeting |
+| the stakes are high | taruhannya gede, taruhannya tinggi | risikonya gede, kalau salah mahal |
+| that's a signal | itu sinyal | itu tandanya, berarti ada yang gak beres |
+| cut through the noise | nembus kebisingan | biar gak tenggelam di antara konten lain |
+| this is where X comes in | di sinilah X masuk | nah, di sini X kepake |
+| it pays off | itu membayar | akhirnya kebayar, hasilnya kerasa |
+| hit a wall | nabrak tembok | mentok, buntu |
+| the real question is | pertanyaan sebenarnya adalah | yang harus ditanyain sebenernya |
+| at the end of the day | di akhir hari | ujung-ujungnya, yang penting |
+| low-hanging fruit | buah yang menggantung rendah | yang paling gampang dulu |
+| pick your battles | pilih pertempuranmu | gak semua hal perlu diributin |
+
+Daftar yang lebih panjang ada di `idgate/kalke_idiom.json`. Isinya dipakai sebagai aturan lint `kalke_*`.
+
 ## 7. Tanda baca
 
 - **Gak ada em-dash (U+2014), en-dash (U+2013), atau " -- ".** Pakai koma, titik, atau kalimat baru.
@@ -115,6 +142,7 @@ Pakai "gak" atau "nggak", pilih satu per halaman. Jangan ganti-ganti.
 2. "Lo" gak muncul di tiap kalimat.
 3. Gak ada "dapat, melakukan, merupakan, adalah, tersebut, bagi para, secara" di samping slang.
 4. Gak ada "nempel", "dikerjain AI", atau "di mana" sebagai kata sambung.
+   Dan gak ada kalke idiom Inggris (tes terjemah balik, bagian 6b).
 5. Gak ada label "Hasilnya:" atau "Intinya:" di tengah prose.
 6. Gak ada em-dash, en-dash, atau " -- ".
 7. Tiap kalimat paling panjang sekitar 22 kata, satu ide.

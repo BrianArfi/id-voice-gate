@@ -5,7 +5,7 @@
 For Indonesian creators, marketers, PMs and developers who publish AI-written Indonesian: posts, captions, landing pages, app strings. Runs as a CLI or as a Claude Code skill.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-green.svg)](CHANGELOG.md)
+[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-green.svg)](CHANGELOG.md)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![Made for Claude Code](https://img.shields.io/badge/made%20for-Claude%20Code-orange.svg)](docs/integrations.md#claude-code-agent-skill)
 
@@ -67,9 +67,9 @@ Real lines from the rules file. Each rule in [`idgate/rules.json`](idgate/rules.
 
 ## How it works
 
-1. **Lint.** 24 regex rules, matched line by line, offline and instant. A `block` rule fails the text no matter what the judge says; a `warn` is passed to the judge as a hint. Rules know headings from prose, and some only fire next to casual gw/lo.
-2. **Judge.** An LLM with a native ear reads the text against a full style guide (Jakarta casual or formal, picked from the text) and returns natural or not, a score from 1 to 5, the exact phrases, and a rewrite. Pass means no lint block, natural, and a score of 4 or 5.
-3. **Rewrite** (`gate` only). The judge's rewrite is used only if nothing but wording changed: every number, date, price, link, hashtag, mention, emoji, placeholder, quote, name, paragraph and negation must survive. Otherwise it is rejected and the judge is asked again, with the reason.
+1. **Lint.** 24 regex rules plus a lexicon of 207 calques of English idioms, matched line by line, offline and instant. A `block` rule fails the text no matter what the judge says; a `warn` is passed to the judge as a hint. Rules know headings from prose, and some only fire next to casual gw/lo.
+2. **Judge.** An LLM with a native ear reads the text against a full style guide (Jakarta casual or formal, picked from the text) and returns natural or not, a score from 1 to 5, the exact phrases, every calque of an English idiom it finds, and a rewrite. Pass means no lint block, natural, a score of 4 or 5, and no calque.
+3. **Rewrite** (`gate` only). First it swaps only the flagged phrases for their fixes and leaves the rest of the text alone. A full rewrite from the judge is the fallback, and it is used only if nothing but wording changed: every number, date, price, link, hashtag, mention, emoji, placeholder, quote, name, paragraph and negation must survive. Otherwise it is rejected and the judge is asked again, with the reason.
 4. **Re-check.** The rewrite is judged again, at most two rounds. Still failing: exit 1, hold. Judge down, logged out, or a broken answer: exit 2, hold. It never passes text because the judge was unavailable.
 
 ![Animated illustration titled "Lint, judge, rewrite, re-check. No guessing." Four boxes draw in left to right with arrows between them: 1 Lint, 24 rules, offline, a block fails the text; 2 Judge, LLM plus style guide, natural and score 4+; 3 Rewrite, uses the judge's rewrite if it is safe; 4 Re-check, the rewrite is judged again. A dot travels through the boxes, lighting each one lime. A bracket under boxes 2 to 4 reads "still failing? next round, at most 2". Then a dark panel, "Rewrite guard: these must not change", fills with chips: numbers, dates, prices; names, products; links, #tags, @mentions; emoji; placeholders; quotes, paragraphs; negations. An example appears: original "AI bukan pengganti PM", rewrite "AI itu pengganti PM" struck through, a red REJECTED stamp, and the reason "negation count changed (1 -> 0): the meaning may reverse". Last, three outcomes: PASS, publish the text gate printed, exit 0; HOLD, still failing after 2 rounds, exit 1; HOLD, judge down or broken answer, exit 2, fail-closed.](docs/how-it-works.gif)
@@ -86,6 +86,40 @@ Real lines from the rules file. Each rule in [`idgate/rules.json`](idgate/rules.
 
 *Real output of site mode over [examples/site](examples/site), lint only, no model, recorded by [docs/src/demo_site.py](docs/src/demo_site.py). It reaches strings inside JSON, HTML and TSX attributes.*
 
+## Calques of English idioms
+
+A calque is an English idiom translated word for word. Every word exists in Indonesian, so no grammar check flags it. A native reader stumbles anyway, because nobody in Jakarta puts those words together for that meaning.
+
+| Calque (flagged) | Native fix |
+| :--- | :--- |
+| Taruhan gw: dalam setahun... | Feeling gw, dalam setahun... |
+| menggandakan usaha di konten video | tancap gas di konten video |
+| melompati sarapan | skip sarapan |
+| Taruhannya tinggi. | Risikonya gede. |
+| gandakan, stop, atau taruhan baru | double down, stop, atau new bet |
+
+*The English behind them: "my bet is", "double down", "skip", "the stakes are high", "new bet".*
+
+How it finds them:
+
+- **Back-translation test.** The judge translates each Indonesian phrase back to English word for word. If it lands on an English idiom, and a native would say the same thing another way, it is a calque. The judge must list every one (`quote`, `english_idiom`, `intent`, `fix`), and one is enough to fail the text, even at score 5.
+- **A lexicon for the known ones.** 207 patterns in [`idgate/kalke_idiom.json`](idgate/kalke_idiom.json) run as lint rules named `kalke_*`, offline and instant. 40 block, the rest are hints for the judge. Set `IDGATE_KALKE=0` to turn them off.
+- **English left in English is fine.** "gw skip dulu", "double down", "new bet" are how Jakarta office people talk. They are never calques, only Indonesian words translated from English are.
+- **Surgical fix.** `gate` replaces each flagged phrase with its fix in place and does not touch the rest. It falls back to the judge's full rewrite when the score is 2 or lower, a phrase is not found, or in round 2. A calque fix may add a negation only if the fix text itself contains one.
+
+Backtest, run on the author's private pipeline (real Claude Sonnet judge, a copy of this logic with more rules than this repo):
+
+| Measure | Old gate | With the calque layer |
+| :--- | :--- | :--- |
+| Calques in real content that the gate caught | 0 of 60 | 51 of 60 |
+| Synthetic calques flagged (double down, bets, skip, stakes) | 0 of 12 | 12 of 12 |
+| Calque flags that were real calques | n/a | 29 of 31 (94%) |
+| Code-mix controls flagged ("gw skip", "make sense", "worth it") | n/a | 0 of 4 |
+| Fixes done by the surgical patch | n/a | 37 of 39 |
+| Rewrites that kept the sentence structure (audited) | n/a | 91% |
+
+Read these numbers with care. The auditor that scored them is the same model family as the judge. The samples are small (under 100 items per round). The judge catches roughly 85% of calques in real content, and the subtle ones slip through ("it's information, not a verdict"). Two auditors disagreed on the grey cases, so for those, your own ear decides. The full table is in [how it works](docs/how-it-works.md#calques-of-english-idioms).
+
 ## Quick start
 
 Python 3.10 or later, no dependencies. The default judge is [Claude Code](https://claude.com/claude-code) with your own login, so there is no API key to set up.
@@ -94,7 +128,7 @@ Python 3.10 or later, no dependencies. The default judge is [Claude Code](https:
 # 1. Install
 pip install git+https://github.com/BrianArfi/id-voice-gate
 
-# 2. Lint: instant, offline
+# 2. Lint: instant, offline (punchlines, calques, formal words, the idiom lexicon)
 idgate lint --text "Tiga langkah, udah."
 
 # 3. Judge one draft
@@ -109,7 +143,7 @@ No Claude Code? Use `--judge anthropic-api` with `ANTHROPIC_API_KEY`, or `--judg
 ```bash
 git clone https://github.com/BrianArfi/id-voice-gate && cd id-voice-gate
 python3 -m idgate site examples/site --lint-only --include-ts
-python3 -m unittest discover -s tests      # 59 offline tests, fake judge
+python3 -m unittest discover -s tests      # 72 offline tests, fake judge
 ```
 
 As a Claude Code skill: `git clone https://github.com/BrianArfi/id-voice-gate ~/.claude/skills/id-voice-gate`, then ask in plain words, for example "cek caption ini pakai id-voice-gate sebelum dipost". See [integrations](docs/integrations.md) for pre-commit, GitHub Actions and publish scripts.
@@ -150,6 +184,8 @@ PASS  natural
   judge (claude-cli sonnet, 7.77s): natural=True score=5
 ```
 
+The output above was recorded on 1.0.0, before the calque layer. On 1.1.0 the judge also lists calques it finds as `[calque] "quote" (English idiom): intent -> fix` lines, and a calque fails the text even at a high score.
+
 ### On a whole site
 
 ```text
@@ -168,10 +204,10 @@ Without `--lint-only` the strings are judged in batches, and `--fix` writes the 
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md): lint, judge, safe rewrite, fail-closed, shadow mode, cache, extra checkers
+- [How it works](docs/how-it-works.md): lint, judge, calque check, safe rewrite, fail-closed, shadow mode, cache, extra checkers
 - [Commands, flags and exit codes](docs/commands.md): `check`, `gate`, `lint`, `sweep`, `site`, environment, Python API
 - [Judges](docs/judges.md): Claude Code CLI, Anthropic API, any command, lint only
-- [Rules and style guides](docs/rules.md): all 24 rules, the two guides, how to add a rule
+- [Rules and style guides](docs/rules.md): all 24 rules, the calque lexicon, the two guides, how to add a rule
 - [Integrations](docs/integrations.md): Claude Code skill, pre-commit, GitHub Actions, publish scripts
 - [SKILL.md](SKILL.md): the rules an AI agent follows when it uses this tool
 - [Skill page with examples](https://brianarfi.com/skills/id-voice-gate?utm_source=github&utm_medium=readme&utm_campaign=ai-skills)
@@ -207,7 +243,7 @@ The engine does not care, but the rules and guides are Indonesian. Another langu
 
 ## Changelog
 
-The full history is in [CHANGELOG.md](CHANGELOG.md). Latest: **[1.0.0] - 2026-10-02**, the first public release. `idgate --version` prints the installed version.
+The full history is in [CHANGELOG.md](CHANGELOG.md). Latest: **[1.1.0] - 2026-12-06**, calques of English idioms. The first public release was [1.0.0] on 2026-10-02. `idgate --version` prints the installed version.
 
 ## License
 

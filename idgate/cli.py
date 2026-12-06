@@ -88,6 +88,9 @@ def _print_check(res, as_json, show_rewrite=True):
     j = res["judge"]
     if j.get("status") == "ok":
         print("  judge (%s): natural=%s score=%s" % (_judge_label(j), j["natural"], j["score"]))
+        for c in j.get("calques") or []:
+            print('    - [calque] "%s" (%s): %s -> %s' % (
+                c["quote"], c.get("english_idiom", ""), c.get("intent", ""), c["fix"]))
         for it in j.get("issues") or []:
             print('    - "%s": %s -> %s' % (it["quote"], it["why"], it["fix"]))
         if show_rewrite and not res["pass"] and j.get("rewrite"):
@@ -230,13 +233,14 @@ def _run_batch(b, fix, rounds, use_cache):
         res = {"passed": g["passed"], "reason": rep["reason"], "rounds": g["rounds"],
                "judge_available": rep.get("judge_available"), "final_text": g["final_text"],
                "changed": g["final_text"] != b["text"], "score": (last.get("judge") or {}).get("score"),
-               "blocking": last.get("blocking"), "issues": (last.get("judge") or {}).get("issues")}
+               "blocking": last.get("blocking"), "issues": (last.get("judge") or {}).get("issues"),
+               "calques": (last.get("judge") or {}).get("calques")}
     else:
         r = core.check(b["text"], kind="page", context=ctx, use_cache=use_cache)
         j = r.get("judge") or {}
         res = {"passed": r["pass"], "reason": r["reason"], "rounds": 0, "judge_available": r.get("judge_available"),
                "final_text": b["text"], "changed": False, "score": j.get("score"), "blocking": r.get("blocking"),
-               "issues": j.get("issues"), "rewrite": j.get("rewrite")}
+               "issues": j.get("issues"), "calques": j.get("calques"), "rewrite": j.get("rewrite")}
     res["secs"] = round(time.time() - t0, 1)
     return res
 
@@ -302,6 +306,8 @@ def _cmd_site(a):
                     done[0], len(batches), st, b["id"][:50], res.get("score"), res.get("rounds"), res.get("secs"),
                     "" if res["passed"] else res["reason"][:120]), flush=True)
                 if not res["passed"] and not a.fix:
+                    for c in res.get("calques") or []:
+                        print('         - [calque] "%s" (%s) -> %s' % (c["quote"][:80], c.get("english_idiom", ""), c["fix"][:80]))
                     for it in res.get("issues") or []:
                         print('         - "%s": %s -> %s' % (it["quote"][:80], it["why"], it["fix"][:80]))
 

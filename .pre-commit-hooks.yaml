@@ -1,7 +1,7 @@
 # Use from another repo's .pre-commit-config.yaml:
 #
 #   - repo: https://github.com/BrianArfi/id-voice-gate
-#     rev: v1.0.0
+#     rev: v1.1.0
 #     hooks:
 #       - id: idgate-lint          # fast, offline, every commit
 #       - id: idgate-site          # lint-only scan of locale files and pages

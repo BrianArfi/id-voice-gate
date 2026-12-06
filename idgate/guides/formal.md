@@ -53,6 +53,30 @@ Panduan ini buat teks formal: halaman legal (Privasi, Ketentuan), email ke klien
 
 **Tes paling gampang:** bacakan dengan suara keras. Kalau staf layanan pelanggan yang ramah tidak akan mengucapkan kalimat itu kepada Anda, tulis ulang.
 
+## 5b. Kalke idiom Inggris
+
+Idiom atau metafora Inggris yang diterjemahkan kata per kata. Kata-katanya ada di KBBI, tetapi penutur asli tidak merangkainya untuk maksud itu, sehingga pembaca harus menerjemahkan balik ke bahasa Inggris dulu. Satu kalke saja membuat teks gagal, berapa pun skornya.
+
+- **Tes terjemah balik:** terjemahkan frasanya kata per kata ke bahasa Inggris. Kalau hasilnya idiom Inggris, dan penutur Indonesia akan menyampaikan maksud yang sama dengan kata lain, itu kalke. Daftar di bawah hanya contoh. Metafora yang belum tercantum juga termasuk.
+- **Perbaikannya: ganti maksudnya, bukan katanya.** Tanyakan dulu "maksudnya apa?", lalu pakai ungkapan yang lazim untuk maksud itu. Struktur kalimat tetap, yang diganti hanya frasa kalkenya. Sinonim dari terjemahan yang sama tetap kalke (menggandakan menjadi melipatgandakan).
+- **Istilah kerja yang memang lazim diucapkan dalam bahasa Inggris boleh dibiarkan:** double down, feedback loop. Pilihannya dua: ungkapan Indonesia untuk maksudnya, atau istilah Inggris aslinya. Terjemahan kata per kata tidak pernah boleh.
+- **Bukan kalke:** kata Inggris yang dibiarkan Inggris, dan idiom Indonesia asli yang kebetulan mirip ("taruhan nyawa", "dipertaruhkan", "pada akhirnya" untuk menceritakan kejadian).
+
+| Inggris | Kalke (jangan) | Ganti |
+| :--- | :--- | :--- |
+| double down | menggandakan usaha | meningkatkan fokus pada jalur yang sama, atau "double down" |
+| my bet is | taruhan saya, saya bertaruh bahwa | menurut perkiraan saya, saya yakin |
+| skip (makan, rapat) | melompati sarapan, melompati rapat | tidak sarapan, melewatkan rapat |
+| the stakes are high | taruhannya tinggi | risikonya besar |
+| that's a signal | itu sinyal bahwa | hal itu menandakan |
+| cut through the noise | menembus kebisingan | agar tidak tenggelam di antara konten lain |
+| this is where X comes in | di sinilah X masuk | di sinilah X berguna |
+| it pays off | usahanya membayar | usahanya membuahkan hasil |
+| at the end of the day | di akhir hari | pada akhirnya, yang terpenting |
+| the real question is | pertanyaan sebenarnya adalah | yang perlu dipertanyakan adalah |
+
+Daftar yang lebih panjang ada di `idgate/kalke_idiom.json`. Isinya dipakai sebagai aturan lint `kalke_*`.
+
 ## 6. Tanda baca
 
 - **Tidak ada em-dash (U+2014), en-dash (U+2013), atau " -- ".** Pakai koma, titik, atau kalimat baru.
@@ -97,6 +121,7 @@ Panduan ini buat teks formal: halaman legal (Privasi, Ketentuan), email ke klien
 1. Satu dokumen, satu kata ganti: Anda dan kami.
 2. Tidak ada "melakukan", "merupakan", atau "tersebut" yang menumpuk di satu paragraf.
 3. Tidak ada "di mana" sebagai kata sambung, dan tidak ada "dikerjakan oleh AI".
+   Juga tidak ada kalke idiom Inggris (tes terjemah balik, bagian 5b).
 4. Tidak ada label "Hasilnya:" di tengah paragraf.
 5. Tidak ada em-dash, en-dash, atau " -- ".
 6. Kalimat paling panjang sekitar 25 kata.

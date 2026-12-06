@@ -6,6 +6,7 @@ Two files carry the language knowledge, and neither is code:
 
 - **Style guides** in `idgate/guides/` ([jakarta-casual](../idgate/guides/jakarta-casual.md), [formal](../idgate/guides/formal.md)). The judge reads the whole guide on every call. Change the guide to change what "natural" means. Written in Indonesian, for Indonesian writers.
 - **Rules** in [`idgate/rules.json`](../idgate/rules.json). Regexes for the patterns that are always wrong, derived from the guide, so they fail the text even when the judge is lenient.
+- **Calque lexicon** in [`idgate/kalke_idiom.json`](../idgate/kalke_idiom.json). Calques of English idioms, loaded as extra rules (see below). The judge covers the ones the lexicon does not.
 
 ## The shipped guides
 
@@ -13,6 +14,8 @@ Two files carry the language knowledge, and neither is code:
 | :--- | :--- | :--- |
 | [`jakarta-casual`](../idgate/guides/jakarta-casual.md) | social posts, captions, landing pages, chat | gw/lo |
 | [`formal`](../idgate/guides/formal.md) | legal pages, client email, product docs, app UI | Anda/kami |
+
+Both guides have a section on calques of English idioms (6b in casual, 5b in formal): the back-translation test, fix the intent not the words, which English terms may stay English, and a table of common idioms. The judge reads it on every call.
 
 Both open with the same diagnosis (a sentence thought in English, swapped word by word), then cover register, sentence rhythm, loanwords, the banned translation patterns, punctuation, headings and buttons, what a rewrite may never change, and before/after examples. Use your own with `--guide path/to/guide.md`; keep it in the same shape so the judge has examples to imitate.
 
@@ -45,7 +48,29 @@ Both open with the same diagnosis (a sentence thought in English, swapped word b
 | `register_campur` | warn, casual only | kamu or Anda mixed into gw/lo | `Gw bantu kamu biar lo bisa` |
 | `lo_density` | warn, casual only | "lo" in almost every sentence | `Lo buka. Lo baca. Lo tulis.` |
 
-Each rule in the file carries its own `why`, `fix`, `example_bad` and `example_good`. The tests check that every `example_bad` triggers its own rule.
+### Calque lexicon
+
+On top of these 24, [`idgate/kalke_idiom.json`](../idgate/kalke_idiom.json) holds 207 calques of English idioms, loaded as extra lint rules whose ids start with `kalke_` (40 block, 167 warn). Each entry is an English idiom translated word for word: `english` is the source idiom, `pattern` the Indonesian forms to catch, `fix` the intent in natural words, plus `example_bad` and `example_good`.
+
+| Rule | Severity | English | Catches |
+| :--- | :--- | :--- | :--- |
+| `kalke_my_bet_is` | block | my bet is, I bet | `taruhan gw`, `gw bertaruh kalau` |
+| `kalke_skip_lompat` | block | skip (a meal, a meeting) | `melompati sarapan` |
+| `kalke_double_down` | block | double down | `gandain komitmen` |
+| `kalke_cut_through_noise` | block | cut through the noise | `nembus kebisingan` |
+| `kalke_low_hanging_fruit` | block | low-hanging fruit | `buah yang menggantung rendah` |
+| `kalke_double_down_luas` | warn | double down | `menggandakan usaha` |
+| `kalke_it_pays_off` | warn | it pays off | `usahanya membayar` |
+
+Rules of the lexicon:
+
+- **block** only for forms that a native almost never writes. **warn** for forms that are usually a calque but sometimes fine, so they reach the judge as a hint.
+- English terms left in English ("skip", "double down", "new bet") are never in the lexicon. The point is the word-for-word translation, not the English word.
+- Some idioms (for example "the stakes are high") are ambiguous in Indonesian, so they have no pattern and are caught by the judge's back-translation test instead.
+- The lexicon is a floor, not the whole check. A new metaphor that is not in it is still caught by the judge. When the judge finds a calque often, add its exact form to the lexicon.
+- Set `IDGATE_KALKE=0` to run without the lexicon. A custom `--rules` file gets the lexicon too, unless a rule with the same id is already in your file.
+
+Each rule in the file carries its own `why`, `fix`, `example_bad` and `example_good`. The tests check that every `example_bad` triggers its own rule, in `rules.json` and in the lexicon.
 
 ## Adding or changing a rule
 

@@ -8,7 +8,7 @@
     else:
         publish(g["final_text"])
 """
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from .core import (  # noqa: E402,F401
     KINDS, REGISTERS, SETTINGS, EXTRA_CHECKS, check, gate, lint, blocking, rewrite_problems,

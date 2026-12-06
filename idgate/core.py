@@ -5,12 +5,13 @@ Three layers per check:
 1. lint:  regex rules from rules.json. A `block` finding fails the text. A `warn`
           finding is a hint passed to the judge.
 2. judge: an LLM reads the text against a style guide and returns
-          {natural, score 1-5, issues, rewrite}. The backend is pluggable
+          {natural, score 1-5, calques, issues, rewrite}. The backend is pluggable
           (see idgate.judges).
 3. extra: optional checkers you register yourself (Python functions or a shell
           command). Their `block` findings fail the text too.
 
-PASS = no lint block, no extra block, judge.natural is true and judge.score >= 4.
+PASS = no lint block, no extra block, no calque, judge.natural is true and judge.score >= 4.
+A calque of an English idiom (the judge lists them in `calques`) fails the text whatever the score.
 
 Fail-closed: a judge that is down, times out, is not logged in or returns
 broken JSON means NOT passed (exit 2 on the CLI). Never publish on a judge outage.
@@ -30,12 +31,14 @@ from . import judges as _judges
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 GUIDES_DIR = os.path.join(PKG_DIR, "guides")
 DEFAULT_RULES = os.path.join(PKG_DIR, "rules.json")
+KALKE_PATH = os.path.join(PKG_DIR, "kalke_idiom.json")
 
 KINDS = ("post", "caption", "page", "heading", "message")
 REGISTERS = ("casual", "formal")
 PASS_SCORE = 4
 # Bump when the meaning of the judge prompt changes, so old cache entries are not reused.
-JUDGE_PROMPT_VERSION = "1"
+# 2 = the judge must list every calque of an English idiom (1.1.0).
+JUDGE_PROMPT_VERSION = "2"
 MODES = ("enforce", "shadow")
 
 GUIDE_BY_REGISTER = {"casual": "jakarta-casual", "formal": "formal"}
@@ -110,19 +113,36 @@ def log_path():
 _RULES = {}
 
 
+def _load_kalke():
+    """The calque lexicon (kalke_idiom.json) as ordinary regex rules. IDGATE_KALKE=0 turns it
+    off. A missing or broken file means no calque rules; the rest of the lint still runs."""
+    if (os.environ.get("IDGATE_KALKE") or "").strip() == "0":
+        return []
+    try:
+        with open(KALKE_PATH, encoding="utf-8") as fh:
+            entries = json.load(fh).get("rules") or []
+    except (OSError, ValueError):
+        return []
+    return [dict(e, type="regex") for e in entries if e.get("pattern")]
+
+
 def load_rules(path=None):
     path = path or SETTINGS.rules_path
-    m = os.path.getmtime(path)
+    kalke_on = (os.environ.get("IDGATE_KALKE") or "").strip() != "0"
+    key = (os.path.getmtime(path),
+           os.path.getmtime(KALKE_PATH) if kalke_on and os.path.exists(KALKE_PATH) else None, kalke_on)
     hit = _RULES.get(path)
-    if hit and hit[0] == m:
+    if hit and hit[0] == key:
         return hit[1]
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
+    have = {r["id"] for r in data["rules"]}
+    data["rules"] = list(data["rules"]) + [r for r in _load_kalke() if r["id"] not in have]
     for r in data["rules"]:
         if r.get("type", "regex") == "regex":
             fl = re.IGNORECASE if "i" in (r.get("flags") or "") else 0
             r["_re"] = re.compile(r["pattern"], fl)
-    _RULES[path] = (m, data)
+    _RULES[path] = (key, data)
     return data
 
 
@@ -370,9 +390,25 @@ def _words_lower(text):
     return {w.lower().strip("'-") for w in _WORD.findall(_clean_for_entities(text))}
 
 
-def rewrite_problems(original, rewrite):
+def calque_negation_delta(calques, rewrite):
+    """Negation words a rewrite may add or drop because a calque fix itself says so
+    ("cut through the noise" -> "biar gak tenggelam"). Counted only for fixes that are really
+    in the rewrite, once per quote. -> int, can be negative."""
+    d, seen = 0, set()
+    for c in calques or ():
+        fx, q = (c.get("fix") or "").strip(), c.get("quote") or ""
+        if q in seen or not fx or fx.lower() not in (rewrite or "").lower():
+            continue
+        seen.add(q)
+        d += len(_NEGATION.findall(fx)) - len(_NEGATION.findall(q))
+    return d
+
+
+def rewrite_problems(original, rewrite, neg_allow=0):
     """What a rewrite broke: tokens lost or added, paragraph count, edited quotes,
-    names lost or added, negation count. [] = safe to use."""
+    names lost or added, negation count. [] = safe to use.
+    neg_allow = negation change that a calque fix allows (see calque_negation_delta);
+    any other change is rejected."""
     if not rewrite or not rewrite.strip():
         return ["empty rewrite"]
     a, b = protected_tokens(original), protected_tokens(rewrite)
@@ -396,7 +432,7 @@ def rewrite_problems(original, rewrite):
     if lost or added:
         probs.append("names or products changed (lost %s, added %s)" % (lost[:5], added[:5]))
     na, nb = len(_NEGATION.findall(original)), len(_NEGATION.findall(rewrite))
-    if na != nb:
+    if nb - na != neg_allow:
         probs.append("negation count changed (%d -> %d): the meaning may reverse" % (na, nb))
     return probs
 
@@ -410,6 +446,13 @@ KIND_LABEL = {
     "heading": "a heading or button label",
     "message": "a chat message (WhatsApp, DM)",
 }
+
+
+CALQUE_BLOCK = """Idiom calque check (do this first, phrase by phrase, before scoring):
+A calque here is an English idiom, metaphor or fixed collocation translated word for word into Indonesian: the Indonesian words exist, but a Jakarta native would never put them together to mean that. Test every phrase: translate it back to English word for word. If you land on an English idiom (double down, my bet is, the stakes are high, that's a signal, cut through the noise, unpack, lean into, show up for, it pays off, at the end of the day, this is where X comes in, hit a wall, the real question is, ...) AND a native speaker would say the same intent with different words, it is a calque. The guide section "Kalke idiom Inggris" lists common ones; the list is not complete, so apply the test to every phrase, including metaphors you have not seen before.
+NOT calques: English words kept in English the way Jakarta office people code-mix ("gw skip dulu", "make sense sih", "worth it gak?", "deadline", "double down", "new bet"); a quote written in English words is never a calque, only Indonesian words translated from English can be; native Indonesian idioms that happen to match an English one ("taruhan nyawa", "dipertaruhkan", "sinyal HP" meaning phone reception, "pada akhirnya" as plain narration of what finally happened); expressions that came from English long ago and are now common in Indonesian media or daily talk ("bagian dari masalah", "mencuri perhatian", "memberi sinyal", "jatuh cinta sama"). Flag only when a typical Jakarta reader would stumble or need to translate back to English to get the meaning. When in doubt, do not flag.
+For each calque give: "quote" = the shortest exact substring of the text that must change; "english_idiom" = the English source idiom; "intent" = what the writer means, in short Indonesian; "fix" = the words a native would use for that intent, written as a drop-in replacement for "quote" so the sentence keeps its clauses, order and punch and stays grammatical. Before you answer, read the whole sentence with your fix in place: it must be grammatical and mean the same thing, with no new nuance. Do not translate the idiom again with a synonym (menggandakan -> melipatgandakan is still a calque). Keep the register (gw/lo stays casual, Anda/kami stays formal).
+Any calque means natural = false. List calques only in "calques", never also in "issues". Your rewrite must apply every calque fix."""
 
 
 def build_judge_prompt(text, kind, context, findings, guide, feedback=None):
@@ -452,7 +495,9 @@ Text to judge:
 {text}
 </text>
 
-Scoring:
+{CALQUE_BLOCK}
+
+Scoring (score everything else; calques are handled by the calque list above):
 5 = native, nothing to change.
 4 = native, only tiny nits.
 3 = noticeably translated or stiff in places.
@@ -462,7 +507,9 @@ natural = true only when a native speaker would say every sentence as it is.
 
 Rewrite rules (the rewrite is used automatically, so follow them exactly):
 - Change wording only. Keep every fact, number, date, price, name, product name, URL, hashtag, @mention, emoji and placeholder ({{{{x}}}}, {{expr_a}}, <0>...</0>) exactly as written.
-- Keep every negation (bukan, tidak, gak, belum, jangan): same meaning, same number of negation words.
+- Fix a calque by replacing only the calqued phrase with its fix; keep the rest of that sentence as it is.
+- Change only what you listed in "calques" and "issues". Every sentence you did not flag stays exactly as written, word for word.
+- Keep every negation (bukan, tidak, gak, belum, jangan): same meaning, same number of negation words. The only exception is a calque fix that itself contains a negation.
 - Keep the same paragraphs (blank lines in the same places) and the same layout: one phrase per line stays one phrase per line, headings stay headings.
 - No new claims, no new facts, no new sentences that add meaning.
 - No em-dash, no en-dash, no " -- ".
@@ -470,8 +517,10 @@ Rewrite rules (the rewrite is used automatically, so follow them exactly):
 - Do not rewrite quoted material from other people (testimonials, text inside quotation marks).
 - If nothing needs to change, return the text unchanged.
 
+Every "fix" (calques and issues) must be a drop-in replacement for its "quote": the text is first repaired by swapping each quote for its fix and nothing else, so each fix must read grammatically in place. Quote the shortest span that must change.
+
 Return ONLY one JSON object, no code fence, no other text:
-{{"natural": true|false, "score": 1-5, "issues": [{{"quote": "exact substring of the text", "why": "short reason in Indonesian", "fix": "replacement"}}], "rewrite": "full corrected text"}}"""
+{{"natural": true|false, "score": 1-5, "calques": [{{"quote": "exact substring of the text", "english_idiom": "source idiom", "intent": "maksud", "fix": "drop-in replacement"}}], "issues": [{{"quote": "exact substring of the text", "why": "short reason in Indonesian", "fix": "drop-in replacement"}}], "rewrite": "full corrected text"}}"""
 
 
 def normalize_verdict(v):
@@ -492,9 +541,40 @@ def normalize_verdict(v):
     for it in v.get("issues") or []:
         if isinstance(it, dict):
             issues.append({k: str(it.get(k, ""))[:400] for k in ("quote", "why", "fix")})
+    # `calques` is new in 1.1.0. A judge that does not know it (an older command judge, a
+    # fake in a test) simply has none: natural and score still decide.
+    calques = []
+    for it in v.get("calques") or []:
+        if isinstance(it, dict) and str(it.get("quote", "")).strip():
+            idiom = it.get("english_idiom", it.get("english", ""))
+            calques.append({"quote": str(it.get("quote", ""))[:300], "english_idiom": str(idiom)[:300],
+                            "intent": str(it.get("intent", ""))[:300], "fix": str(it.get("fix", ""))[:300]})
     rw = v.get("rewrite")
-    return {"natural": nat, "score": score, "issues": issues,
+    return {"natural": nat, "score": score, "issues": issues, "calques": calques,
             "rewrite": rw if isinstance(rw, str) else None}
+
+
+def apply_fixes(text, items):
+    """Surgical patch: replace each flagged phrase (`quote`) with its `fix` and touch nothing
+    else. Works for calques and for judge issues, which have the same quote + fix shape.
+    -> the patched text, or None when a quote is not found exactly or a fix is empty (the
+    caller then falls back to the judge's full rewrite). A fix equal to its quote is skipped.
+    Longer quotes go first so overlapping ones do not break. A capital at the start of the
+    quote is carried over to the fix."""
+    items = [c for c in items or () if (c.get("fix") or "").strip() != (c.get("quote") or "")]
+    if not items:
+        return None
+    out = text
+    for c in sorted(items, key=lambda c: -len(c.get("quote") or "")):
+        q, fx = c.get("quote") or "", (c.get("fix") or "").strip()
+        if not q or not fx or q not in text:
+            return None
+        if q not in out:
+            continue  # already swallowed by a longer quote
+        if q[0].isupper() and fx[0].islower():
+            fx = fx[0].upper() + fx[1:]
+        out = out.replace(q, fx)
+    return out if out != text else None
 
 
 def _backend(context):
@@ -617,6 +697,10 @@ def check(text, kind="post", context=None, judge=True, judge_fn=None, use_cache=
         passed, reason = True, "lint clean (lint only, no judge: not a pass to publish)"
     elif jv.get("status") != "ok":
         passed, reason = False, "judge_unavailable: " + str(jv.get("error", ""))[:200]
+    elif jv.get("calques"):
+        # One calque of an English idiom fails the text, whatever the score.
+        passed, reason = False, "judge: calque of English idiom (%s)" % ", ".join(
+            sorted({c.get("english_idiom") or c.get("quote") for c in jv["calques"]}))[:200]
     elif not jv.get("natural") or jv.get("score", 0) < PASS_SCORE:
         passed, reason = False, "judge: natural=%s score=%s" % (jv.get("natural"), jv.get("score"))
     else:
@@ -649,6 +733,7 @@ def check(text, kind="post", context=None, judge=True, judge_fn=None, use_cache=
                "mode": gate_mode, "verdict_pass": verdict["pass"],
                "lint_block": res["blocking"],
                "lint_warn": sorted({f["rule"] for f in findings if f["severity"] == "warn"}),
+               "judge_calques": [c.get("english_idiom") or c.get("quote") for c in jv.get("calques") or []],
                "judge": {k: jv.get(k) for k in ("status", "natural", "score", "cached", "backend",
                                                   "model", "latency_s", "error") if k in jv}}
         if _meta:
@@ -678,11 +763,20 @@ def gate(text, kind="post", context=None, rewrite=True, max_rounds=2, judge_fn=N
         if jv.get("status") != "ok":
             break  # judge down or lint only: no rewrite, fail-closed
         cand = jv.get("rewrite")
+        patch, patch_mode = _surgical_candidate(res, current, allow_issues=(rounds == 0))
+        if patch:
+            # Replace only the flagged phrases; every other sentence stays as written.
+            # The judge's full rewrite is the fallback: score <= 2, a quote not found, round 2.
+            cand = patch
+            history[-1]["fix_mode"] = patch_mode
         if not cand or cand.strip() == current.strip():
             history[-1]["note"] = "judge returned no different rewrite"
             break
         rounds += 1
-        probs = rewrite_problems(text, cand)
+        # A calque fix may add or drop negation words exactly as its own text does, no more.
+        neg_ok = calque_negation_delta(
+            [c for h in history for c in ((h.get("judge") or {}).get("calques") or ())], cand)
+        probs = rewrite_problems(text, cand, neg_allow=neg_ok)
         if probs:
             # The rewrite broke a fact or token: drop it, ask the judge again with the reason.
             history[-1]["rewrite_rejected"] = probs
@@ -711,10 +805,41 @@ def gate(text, kind="post", context=None, rewrite=True, max_rounds=2, judge_fn=N
     return {"final_text": current, "passed": passed, "rounds": rounds, "report": report}
 
 
+SURGICAL_MIN_SCORE = 3  # score 1-2 = mostly translated: patching phrases is not enough
+
+
+def _calque_only_failure(res):
+    """True when the check failed only because of calques: apart from them the score is high
+    enough and any lint block is a kalke_* rule."""
+    j = res.get("judge") or {}
+    if j.get("status") != "ok" or not j.get("calques") or j.get("score", 0) < PASS_SCORE:
+        return False
+    return all(str(b).startswith("kalke_") for b in res.get("blocking") or ())
+
+
+def _surgical_candidate(res, current, allow_issues=True):
+    """-> (patched text, mode) or (None, None).
+    patch_calque: failed only because of calques, allowed in every round.
+    patch: calques plus the judge's issues, first round only, score >= 3, lint blocks (if
+    any) only kalke_* rules."""
+    j = res.get("judge") or {}
+    if j.get("status") != "ok":
+        return None, None
+    if _calque_only_failure(res):
+        t = apply_fixes(current, j.get("calques"))
+        return (t, "patch_calque") if t else (None, None)
+    if not allow_issues or j.get("score", 0) < SURGICAL_MIN_SCORE:
+        return None, None
+    if any(not str(b).startswith("kalke_") for b in res.get("blocking") or ()):
+        return None, None
+    t = apply_fixes(current, list(j.get("calques") or []) + list(j.get("issues") or []))
+    return (t, "patch") if t else (None, None)
+
+
 def _slim(res, text):
     j = res.get("judge") or {}
     return {"pass": res["pass"], "reason": res["reason"], "blocking": res["blocking"],
             "warn": sorted({f["rule"] for f in res["lint"] if f["severity"] == "warn"}),
-            "judge": {k: j.get(k) for k in ("status", "natural", "score", "issues", "error", "cached")
+            "judge": {k: j.get(k) for k in ("status", "natural", "score", "calques", "issues", "error", "cached")
                       if k in j},
             "text": text}

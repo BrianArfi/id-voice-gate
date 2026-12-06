@@ -120,6 +120,7 @@ idgate guides   # the shipped style guides and their paths
 | `IDGATE_MODE` | `enforce` | `shadow` lets the original text pass and logs the verdict |
 | `IDGATE_GUIDE` | by register | style guide |
 | `IDGATE_RULES` | shipped | rules file |
+| `IDGATE_KALKE` | on | `0` turns off the calque lexicon (`kalke_idiom.json`) |
 | `IDGATE_EXTRA_CHECK` | | extra checker command |
 | `IDGATE_NO_LOG` | | `1` writes no decision log |
 | `CLAUDE_BIN` | `claude` on PATH | Claude Code binary |
@@ -142,4 +143,4 @@ idgate.rewrite_problems(original, rewrite)              # [] when a rewrite is s
 idgate.check(text, judge_fn=my_judge)                   # bring your own judge function
 ```
 
-`judge_fn(text, kind, context, lint_findings, guide_text)` returns `{natural, score, issues, rewrite}` and raises when it cannot answer.
+`judge_fn(text, kind, context, lint_findings, guide_text)` returns `{natural, score, issues, rewrite}` (plus `calques`, optional) and raises when it cannot answer.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "id-voice-gate"
-version = "1.0.0"
+version = "1.1.0"
 description = "Catch Indonesian text that reads like a translation, before it ships. Lint plus an LLM judge, with a safe auto-rewrite."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -31,4 +31,4 @@ idgate = "idgate.cli:main"
 packages = ["idgate"]
 
 [tool.setuptools.package-data]
-idgate = ["rules.json", "guides/*.md"]
+idgate = ["rules.json", "kalke_idiom.json", "guides/*.md"]

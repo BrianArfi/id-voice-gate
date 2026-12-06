@@ -23,7 +23,7 @@ Lint only, so a commit never waits on a model:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/BrianArfi/id-voice-gate
-    rev: v1.0.0
+    rev: v1.1.0
     hooks:
       - id: idgate-site     # Indonesian strings in JSON, HTML, markdown, TS/TSX
       # - id: idgate-lint   # or: markdown and text files only

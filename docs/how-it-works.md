@@ -18,11 +18,54 @@ flowchart LR
   C -->|still failing after 2 rounds,<br/>or judge down| H(["HOLD"])
 ```
 
-1. **Lint.** Regex rules in [`idgate/rules.json`](../idgate/rules.json), matched line by line. A `block` rule fails the text no matter what the judge says. A `warn` rule is passed to the judge as a hint. Rules know the difference between a heading and prose, and some only apply to casual text (formal words next to gw/lo). Quotes (`>` lines), code and URLs are skipped.
-2. **Judge.** An LLM gets the full style guide, the lint findings and the text, and returns `{natural, score 1-5, issues, rewrite}`. The text passes only when `natural` is true **and** the score is 4 or 5.
-3. **Rewrite** (`gate` only). On a failure the judge's rewrite is checked again, up to two rounds. Before a rewrite is used, the gate compares it with the original and rejects it when anything that is not wording changed (see below). A rejected rewrite costs one round and the judge is asked again, with the reason.
+1. **Lint.** Regex rules in [`idgate/rules.json`](../idgate/rules.json), matched line by line. A `block` rule fails the text no matter what the judge says. A `warn` rule is passed to the judge as a hint. Rules know the difference between a heading and prose, and some only apply to casual text (formal words next to gw/lo). Quotes (`>` lines), code and URLs are skipped. The 207 calque patterns in `kalke_idiom.json` are loaded as rules too.
+2. **Judge.** An LLM gets the full style guide, the lint findings and the text, and returns `{natural, score 1-5, calques, issues, rewrite}`. The text passes only when it lists no calque, `natural` is true **and** the score is 4 or 5.
+3. **Rewrite** (`gate` only). On a failure the text is repaired and checked again, up to two rounds. The repair is a surgical patch when it can be (see below), otherwise the judge's full rewrite. Before a repair is used, the gate compares it with the original and rejects it when anything that is not wording changed (see below). A rejected rewrite costs one round and the judge is asked again, with the reason.
 
-**Pass = no lint block, no extra-check block, judge natural, score 4 or higher.**
+**Pass = no lint block, no extra-check block, no calque, judge natural, score 4 or higher.**
+
+## Calques of English idioms
+
+A calque is an English idiom translated word for word ("taruhan gw" for "my bet is", "melompati sarapan" for "skip breakfast"). Before 1.1.0 the judge only gave one holistic score, so a single calque in an otherwise clean text scored 4 and passed. Two things changed.
+
+1. **Back-translation test.** The judge prompt tells it to translate every phrase back to English word for word. If that lands on an English idiom, and a native would say the same intent with other words, it is a calque. The judge lists each one in `calques`: `quote` (the shortest exact substring), `english_idiom`, `intent` and `fix` (a drop-in replacement for the quote). **One calque fails the text, whatever the score.** Not calques: English words kept in English the way office people code-mix ("gw skip dulu", "double down", "new bet"), a quote written in English, native idioms that happen to match, and expressions long since common in Indonesian. When in doubt, the judge does not flag.
+2. **Lexicon.** [`idgate/kalke_idiom.json`](../idgate/kalke_idiom.json) has 207 known calques as lint rules (`kalke_*`, 40 block). They fail the text offline, without the judge. `IDGATE_KALKE=0` turns them off.
+
+### The surgical patch
+
+When `gate` needs to repair a calque, it does not take the judge's full rewrite. It swaps each flagged `quote` for its `fix` in place and leaves every other character alone, so the structure, order and punch of the text stay.
+
+| Situation | What `gate` uses | `fix_mode` in the history |
+| :--- | :--- | :--- |
+| Failed only because of calques (score 4 or higher, lint blocks only `kalke_*`) | patch, in any round | `patch_calque` |
+| Calques plus other judge issues, score 3 or higher, round 1 | patch of calques and issues | `patch` |
+| Score 2 or lower, a quote not found in the text, an empty fix, or round 2 | the judge's full rewrite | none |
+
+The patched text goes through the same rewrite guard as any rewrite. One difference: a calque fix may add or drop a negation word exactly as its own text does ("cut through the noise" to "biar gak tenggelam" adds one `gak`). Any other change in the number of negations is rejected.
+
+### What the backtest says
+
+Run on the author's private pipeline (the same logic with a bigger rule set), with a real Claude Sonnet judge, over texts that had already passed the old gate. Three rounds, each audited by a second Sonnet agent.
+
+| Measure | Old gate | With the calque layer |
+| :--- | :--- | :--- |
+| Synthetic calques flagged (double down, bets, skip, stakes, signal) | 0 of 12 | 12 of 12 |
+| Synthetic calques that passed after the patch | n/a | 11 of 12 |
+| Calques in real content caught (truth = union of the audits) | 0 of 60 | 51 of 60 |
+| Calque flags that were real calques (final audit) | n/a | 29 of 31 (94%) |
+| Code-mix controls flagged | n/a | 0 of 4 |
+| Fixes done by the surgical patch | n/a | 37 of 39 |
+| Rewrites that kept the sentence structure | n/a | 91% (first round 76%) |
+| Rewrites that kept the meaning | n/a | 82% (first round 79%) |
+
+Limits, plainly:
+
+- The auditor is the same model family as the judge, so shared blind spots are not measured.
+- The samples are small: 98 items in one round, 67 in another.
+- The judge catches about 85% of calques in real content. The 9 that slipped through in the final round were subtle or disputed.
+- Two auditors disagreed on grey cases, so for those your own ear is the reference.
+- A fix is sometimes stiff ("akhirnya kebayar").
+- The numbers are from the private copy. This repository ships 207 of its lexicon patterns and the same prompt, but they were not re-measured here.
 
 ## Fail-closed
 

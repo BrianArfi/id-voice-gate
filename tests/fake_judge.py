@@ -3,7 +3,7 @@
 `command` backend: reads the judge prompt on stdin, prints a JSON verdict.
 
 It knows a few translated patterns and their natural rewrites. Anything else is
-judged natural. Set FAKE_JUDGE_COUNTER to a file path to count calls, and
+judged natural. Two calques of English idioms are flagged in the `calques` list. Set FAKE_JUDGE_COUNTER to a file path to count calls, and
 FAKE_JUDGE_FAIL=1 to simulate an outage (exit 1).
 """
 import json
@@ -26,6 +26,12 @@ FIXES = [
      "Layanan kami merekam meeting secara otomatis."),
 ]
 
+# Calques of English idioms the fake knows: (quote, English idiom, intent, drop-in fix).
+CALQUES = [
+    ("ujung gunung es", "tip of the iceberg", "baru sebagian kecil", "baru sebagian kecil"),
+    ("menggigit peluru", "bite the bullet", "terpaksa nelen yang pahit", "nelen yang pahit"),
+]
+
 
 def main():
     if os.environ.get("FAKE_JUDGE_FAIL"):
@@ -38,14 +44,23 @@ def main():
     prompt = sys.stdin.read()
     m = re.search(r"<text>\n(.*)\n</text>", prompt, re.S)
     text = m.group(1) if m else ""
-    rewrite, issues = text, []
+    rewrite, issues, calques = text, [], []
+    for quote, idiom, intent, fix in CALQUES:
+        if quote in rewrite:
+            rewrite = rewrite.replace(quote, fix)
+            calques.append({"quote": quote, "english_idiom": idiom, "intent": intent, "fix": fix})
     for bad, good in FIXES:
         if bad in rewrite:
             rewrite = rewrite.replace(bad, good)
             issues.append({"quote": bad, "why": "kebaca kayak terjemahan", "fix": good})
-    natural = not issues
-    print(json.dumps({"natural": natural, "score": 5 if natural else 2, "issues": issues,
-                      "rewrite": rewrite}, ensure_ascii=False))
+    natural = not issues and not calques
+    # A calque alone does not lower the score: the text is otherwise fine, and the gate must
+    # still fail it. FAKE_JUDGE_OLD=1 answers in the 1.0 format (no `calques` key).
+    out = {"natural": natural, "score": 5 if not issues else 2, "calques": calques, "issues": issues,
+           "rewrite": rewrite}
+    if os.environ.get("FAKE_JUDGE_OLD"):
+        del out["calques"]
+    print(json.dumps(out, ensure_ascii=False))
     return 0
 
 
