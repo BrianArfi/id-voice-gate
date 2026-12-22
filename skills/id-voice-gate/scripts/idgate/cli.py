@@ -1,4 +1,4 @@
-"""Command line: idgate check | fix | lint | gate | sweep | site | bench | doctor | init | cache | mode | guides.
+"""Command line: idgate check | fix | lint | gate | sweep | site | bench | doctor | init | cache | mode | guides | guide new.
 
 Exit codes: 0 pass, 1 fail, 2 judge unavailable (fail-closed: hold the text).
 """
@@ -541,7 +541,7 @@ def build_parser():
             g.add_argument("--text", help="text to check")
         p.add_argument("--kind", default="post", choices=core.KINDS)
         p.add_argument("--register", choices=core.REGISTERS, help="default: casual when the text uses gw/lo, else formal")
-        p.add_argument("--guide", help="style guide: a shipped name (jakarta-casual, formal) or a path")
+        p.add_argument("--guide", help="style guide: a shipped name (see `idgate guides`) or a path")
         p.add_argument("--rules", help="rules.json to use instead of the shipped one")
         p.add_argument("--skip-rule", action="append", help="rule id to skip (repeatable)")
         p.add_argument("--extra-check", help="shell command: JSON {text, kind, register} on stdin, JSON list of findings out")
@@ -654,6 +654,12 @@ def build_parser():
 
     p = sub.add_parser("guides", help="list the shipped style guides")
     p.set_defaults(fn=_cmd_guides)
+
+    p = sub.add_parser("guide", help="write a starter file for your own style guide")
+    p.add_argument("action", choices=("new",))
+    p.add_argument("name")
+    p.add_argument("--dir", default=".")
+    p.set_defaults(fn=scaffold.guide_new)
     return ap
 
 

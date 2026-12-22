@@ -76,6 +76,43 @@ def action(folder, site=False):
     return "wrote %s" % shown
 
 
+STARTER = """# Panduan suara: %s
+
+Isi tiap bagian dengan aturan dan contoh dari tulisan sendiri. Hapus yang tidak perlu, jaga tetap pendek.
+
+## 1. Register dan kata ganti
+- Pembaca disapa: (lo, kamu, Kak, atau Anda). Penulis menyebut diri: (gw, saya, atau kami).
+
+## 2. Ritme kalimat
+-
+
+## 3. Kata yang dipakai dan yang dihindari
+-
+
+## 4. Pola yang DILARANG
+-
+
+## 5. Yang TIDAK BOLEH diubah
+Angka, nama, tautan, mention, hashtag, dan placeholder.
+
+## 6. Contoh
+| Jelek | Bagus |
+|---|---|
+|  |  |
+"""
+
+
+def guide_new(a):
+    if not re.match(r"^[\w-]+$", a.name):
+        raise many.InputError("a guide name has only letters, digits, - and _")
+    path = os.path.join(a.dir, a.name + ".md")
+    if os.path.exists(path):
+        raise many.InputError("%s exists, left as it is" % path)
+    _write(path, STARTER % a.name)
+    print("wrote %s. fill it in, then: idgate check FILE --guide %s" % (path, path))
+    return 0
+
+
 def init(a):
     if not os.path.isdir(a.dir):
         raise many.InputError("no folder %r" % a.dir)
