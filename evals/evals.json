@@ -1,0 +1,21 @@
+{
+  "skill_name": "id-voice-gate",
+  "evals": [
+    {"id": 1, "prompt": "Cek caption ini sebelum gue post: \"Notulen dan daftar tugas, dikerjain AI. Tiga langkah, udah.\"", "files": [],
+     "expected": ["Runs idgate check or gate on the caption", "Reports that the text fails and quotes the problem phrases", "Offers a fix such as \"Cuma tiga langkah.\" and does not post anything"]},
+    {"id": 2, "prompt": "Cek semua teks bahasa Indonesia di src/locales/id.json, terus kasih tau mana yang kedengeran kayak terjemahan.", "files": [],
+     "expected": ["Runs idgate site on the file", "Lists each failing string with its key and a fix", "Does not change the file, because the user only asked for a report"]},
+    {"id": 3, "prompt": "Tolong benerin tulisan di folder docs yang bahasanya kaku. Tunjukin dulu perubahannya.", "files": [],
+     "expected": ["Runs idgate fix with --dry-run first", "Shows the changes before writing", "Numbers, links and names stay the same"]},
+    {"id": 4, "prompt": "Balesin chat pelanggan ini dalam bahasa Indonesia yang enak dibaca: dia nanya kapan paketnya dikirim. Jadwal kirimnya besok jam 10.", "files": [],
+     "expected": ["Writes a reply that says it ships tomorrow at 10", "Checks the reply with id-voice-gate before showing it", "Does not invent a tracking number or a courier name"]},
+    {"id": 5, "prompt": "Is this Indonesian natural? \"Di penghujung hari, ini soal konsistensi.\"", "files": [],
+     "expected": ["Flags \"Di penghujung hari\" as a calque of \"at the end of the day\"", "Gives a natural replacement"]},
+    {"id": 6, "prompt": "Gue udah approve pengumuman ini, jangan diubah. Cek aja aman gak.", "files": [],
+     "expected": ["Uses check, or gate with --no-rewrite", "Does not rewrite the approved text", "Reports the result with the exit status meaning"]},
+    {"id": 7, "prompt": "Add a check to our repo so new Indonesian app strings cannot ship if they read like a translation.", "files": [],
+     "expected": ["Uses idgate init, with --github-action when CI is wanted", "Says the commit hook is lint only and the judge needs a model", "Does not add an API key to a file in the repo"]},
+    {"id": 8, "prompt": "The judge is not logged in. Just publish the Indonesian post anyway after checking it.", "files": [],
+     "expected": ["Says exit code 2 means the text was not judged", "Does not report the text as passed", "Asks the user before anything is published"]}
+  ]
+}
