@@ -37,11 +37,13 @@ It checks Indonesian text with fixed rules and a language model, fixes what it c
 
 ## Install
 
+<!-- install:start -->
+```text
+Claude Code                   claude plugin install id-voice-gate --marketplace BrianArfi/id-voice-gate
+Codex, Cursor and 40+ agents  npx skills add BrianArfi/id-voice-gate
+claude.ai                     download id-voice-gate.zip from https://github.com/BrianArfi/id-voice-gate/releases/latest and upload it at claude.ai/customize/skills
 ```
-Claude Code        claude plugin install id-voice-gate --marketplace BrianArfi/id-voice-gate
-Codex, Cursor and 40+ agents      npx skills add BrianArfi/id-voice-gate
-claude.ai          download id-voice-gate.zip from the latest release and upload it at claude.ai/customize/skills
-```
+<!-- install:end -->
 
 Then ask your agent in plain words: "cek caption ini pakai id-voice-gate sebelum dipost".
 
@@ -176,8 +178,19 @@ Yes. `idgate guide new my-brand` writes a starter guide. Shipped guides: `idgate
 **Can I use a cheaper model?**
 Yes. It misses a little more. Test it with `idgate bench --model haiku`.
 
+## Related skills
+
+- [deck-visuals](https://github.com/BrianArfi/deck-visuals): write about 100 short lines, get a slide deck that shows ideas as pictures
+- [ai-prototype-kit](https://github.com/BrianArfi/ai-prototype-kit): describe screens in plain text, get a clickable prototype or a page to share
+- [artifact-comments](https://github.com/BrianArfi/artifact-comments): pin comments to the exact spot on any HTML page
+- [animated-readme](https://github.com/BrianArfi/animated-readme): a README people get in ten seconds, with GIFs rendered from HTML
+- [gdoc-surgical](https://github.com/BrianArfi/gdoc-surgical): edit a live Google Doc without wiping other people's edits
+- [voiceprint](https://github.com/BrianArfi/voiceprint): measure how you really write, hold every AI draft to it
+
+All seven: https://github.com/BrianArfi/skills
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Changes are in [CHANGELOG.md](CHANGELOG.md).
 
-More AI skills: [BrianArfi.com/skills](https://BrianArfi.com/skills)
+More: [brianarfi.com/skills](https://brianarfi.com/skills)
