@@ -433,7 +433,7 @@ class TestBackends(Base):
                 else:
                     os.environ[k] = v
         self.assertTrue(r["pass"], r["reason"])
-        self.assertEqual(seen["body"]["model"], "claude-sonnet-5")
+        self.assertEqual(seen["body"]["model"], "claude-sonnet-5-5")
         self.assertEqual(seen["key"], "test-key")
         self.assertEqual(seen["ver"], "2023-06-01")
 
