@@ -4,6 +4,57 @@ All notable changes to id-voice-gate are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-22
+
+Version 2 asks the judge about many texts in one call. It needs far fewer tokens and costs much less per text.
+
+### New
+- `idgate check` takes many files, globs, or JSON lines on stdin (`--jsonl`), and prints one report.
+- `idgate fix`: puts the judge's small fixes into text and markdown files. `--dry-run` shows them first.
+- `idgate bench`: tests a judge on 48 labelled texts, or on your own set (`--set`).
+- `idgate doctor`: shows which judge is used and what is loaded. `--call` also sends one test request.
+- `idgate init`: adds a lint-only pre-commit hook. `--github-action` adds a workflow.
+- `idgate guide new NAME`: starter file for your own style guide.
+- Style guides `ui-microcopy` and `customer-service`.
+- `idgate site` also reads Android `strings.xml`, `.arb`, `.po`, YAML, `.strings`, `.xcstrings`, `.properties`, CSV, `.srt` and `.vtt`. With `--include-ts` it reads JSX text too.
+- Judge backends `codex-cli`, `openai-compatible` and `gemini-cli`.
+- Claude Code plugin files. The skill now lives in `skills/id-voice-gate/`.
+
+### Faster and cheaper
+Measured with Claude Sonnet 5.5 on the 48 texts in the repo:
+
+| | 1.1.0 | 2.0.0 |
+| :--- | :--- | :--- |
+| Tokens per text | 52,786 | about 870 |
+| Cost per text | $0.155 | $0.0018 to $0.0041 |
+| Time per text | 5.1 s | 0.2 to 0.3 s |
+
+That is about 60 times fewer tokens and 37 to 85 times cheaper per text. The 1.1.0 numbers are the average of 6 texts. The 2.0.0 time is low because calls run in parallel. This is a small set on one machine, written and labelled by the same people.
+
+- One call holds up to 12 texts or 6,000 characters.
+- A text that lint blocks does not go to the judge, unless you add `--full`.
+- Verdicts are cached in a SQLite file.
+
+### Changed: what to type now
+
+| Before | Now |
+| :--- | :--- |
+| `python -m idgate ...` from a clone | `python skills/id-voice-gate/scripts/idgate.py ...` (`idgate ...` after `pip install` is the same) |
+| `--judge claude-cli` was the default | `auto` is the default: it picks a judge you already have |
+| API model `claude-sonnet-5` | `claude-sonnet-5-5` |
+| one `idgate check` per file | `idgate check "docs/**/*.md"` |
+
+- The judge returns short flags, not a full rewrite for each text. The score comes from the flags.
+- `gate` puts the fixes in place first. It asks for a full rewrite only when that is not enough.
+- A `command` judge still gets one text per call, in the 1.x format. Set `IDGATE_JUDGE_CMD_FORMAT=batch` to send batches.
+- Nits are taste only. They never fail a text. Print them with `--nits`.
+
+### Fixed
+- A judge command that hits the timeout no longer leaves child processes running.
+- An API answer that is not a JSON object is reported as judge unavailable.
+- `site` reads a JSON locale file with a BOM, and UTF-16 `.strings` files.
+- `site --fix` refuses a rewrite that loses a placeholder.
+
 ## [1.1.0] - 2026-12-06
 
 Calques of English idioms ("taruhan gw" for "my bet is", "melompati sarapan" for "skip breakfast") used to pass when the rest of the text was clean. Now they fail the text.
@@ -44,5 +95,6 @@ The first public release.
 - Extra checkers: register a Python function, or pass `--extra-check` with any command.
 - `SKILL.md` for Claude Code and other agent harnesses, a pre-commit hook, a GitHub Actions example, and 59 offline tests with a fake judge.
 
+[2.0.0]: https://github.com/BrianArfi/id-voice-gate/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/BrianArfi/id-voice-gate/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/BrianArfi/id-voice-gate/releases/tag/v1.0.0
