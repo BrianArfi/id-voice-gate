@@ -11,7 +11,7 @@ Version 2 asks the judge about many texts in one call. It needs far fewer tokens
 ### New
 - `idgate check` takes many files, globs, or JSON lines on stdin (`--jsonl`), and prints one report.
 - `idgate fix`: puts the judge's small fixes into text and markdown files. `--dry-run` shows them first.
-- `idgate bench`: tests a judge on 48 labelled texts, or on your own set (`--set`).
+- `idgate bench`: tests a judge on 48 labelled texts, or on your own set (`--set`) `--lint-only` measures the rules alone, without a judge.
 - `idgate doctor`: shows which judge is used and what is loaded. `--call` also sends one test request.
 - `idgate init`: adds a lint-only pre-commit hook. `--github-action` adds a workflow.
 - `idgate guide new NAME`: starter file for your own style guide.
@@ -54,6 +54,7 @@ That is about 60 times fewer tokens and 37 to 85 times cheaper per text. The 1.1
 - An API answer that is not a JSON object is reported as judge unavailable.
 - `site` reads a JSON locale file with a BOM, and UTF-16 `.strings` files.
 - `site --fix` refuses a rewrite that loses a placeholder.
+- `site` and `sweep` on a folder that does not exist now stop with exit code 2. They used to report 0 files and pass.
 
 ## [1.1.0] - 2026-12-06
 
