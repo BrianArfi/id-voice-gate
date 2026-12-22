@@ -1,6 +1,73 @@
-{"scenes": [
- {"name": "social", "template": "social", "still": "../social.png",
-  "alt": "id-voice-gate: a check that catches Indonesian text that reads translated from English, before it goes out.",
-  "data": {"title": "id-voice-gate", "line": "Catch Indonesian that reads translated from English before it goes out.",
-           "repo": "github.com/BrianArfi/id-voice-gate", "prompt": "idgate check --lint-only --text \"Tiga langkah, udah.\""}}
-]}
+{
+ "scenes": [
+  {
+   "name": "social",
+   "template": "social",
+   "still": "../social.png",
+   "alt": "id-voice-gate: a check that catches Indonesian text that reads translated from English, before it goes out.",
+   "data": {
+    "title": "id-voice-gate",
+    "line": "Catch Indonesian that reads translated from English before it goes out.",
+    "repo": "github.com/BrianArfi/id-voice-gate",
+    "prompt": "idgate check --lint-only --text \"Tiga langkah, udah.\""
+   }
+  },
+  {
+   "name": "demo-site",
+   "template": "terminal",
+   "gif": "../demo-site.gif",
+   "alt": "A terminal runs idgate site on the bundled sample site. Three of the seven blocked lines are shown, each with its file, line number, rule, the Indonesian text and a better way to write it. The last line counts 17 strings checked, 7 block, 1 warn.",
+   "data": {
+    "title": "Real output on the sample site, shortened",
+    "app": "terminal",
+    "lines": [
+     {
+      "cmd": "idgate site examples/site --lint-only --include-ts"
+     },
+     {
+      "pause": 0.5
+     },
+     {
+      "out": "BLOCK  examples/site/locales/id.json:3  [kenalan_sama]  hero.title"
+     },
+     {
+      "out": "       \"Kenalan sama Notula\""
+     },
+     {
+      "out": "       hit: \"Kenalan sama\". Langsung sebut isinya: 'Ini Notula, aplikasi notulen buat tim kecil.'"
+     },
+     {
+      "out": ""
+     },
+     {
+      "out": "BLOCK  examples/site/locales/id.json:11  [calque_dikerjain_ai]  steps.items.1"
+     },
+     {
+      "out": "       \"Notulen dan daftar tugas dikerjain AI.\""
+     },
+     {
+      "out": "       hit: \"dikerjain AI\". Sebut pelakunya di depan: 'AI yang nyusun', 'biar AI yang beresin'."
+     },
+     {
+      "out": ""
+     },
+     {
+      "out": "BLOCK  examples/site/src/Pricing.tsx:5  [punch_gak_ribet]  title"
+     },
+     {
+      "out": "       \"Gak ribet.\""
+     },
+     {
+      "out": "       hit: \"Gak ribet.\". Sebut yang bikin gampang: 'Gak perlu install apa-apa.'"
+     },
+     {
+      "out": ""
+     },
+     {
+      "out": "[idgate] 3 files, 17 Indonesian strings checked: 7 block, 1 warn (lint only)"
+     }
+    ]
+   }
+  }
+ ]
+}

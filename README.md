@@ -124,9 +124,9 @@ Lines from the rules file, with English meanings in italics.
 
 `idgate site` reads md, txt, HTML, JSON, `strings.xml`, `.arb`, `.po`, YAML, `.strings`, `.xcstrings`, `.properties`, CSV and subtitles. Add `--include-ts` for TS, TSX and JS. It skips some rare YAML forms, and in `.po` it reads only filled translations.
 
-![A terminal runs "idgate site examples/site --lint-only --include-ts" on the bundled sample site. It prints seven BLOCK lines, each with the file, line, rule and string key: id.json line 3 kenalan_sama on "Kenalan sama Notula", line 4 satu_tempat_buat on "Satu tempat buat semua catatan meeting lo.", line 5 imperatif_formal on the button "Pelajari lebih lanjut", line 11 calque_dikerjain_ai, line 12 punch_x_udah, and in Pricing.tsx punch_gak_ribet on a title attribute "Gak ribet." and imperatif_formal on an aria-label "Mulai sekarang juga". Each has the fix from the rule. It ends with "[idgate] 17 Indonesian strings checked: 7 block, 1 warn (lint only)" and exit 1.](docs/demo-site.gif)
+![A terminal runs idgate site on the bundled sample site. Three of the seven blocked lines are shown, each with its file, line number, rule, the Indonesian text and a better way to write it. The last line counts 17 strings checked, 7 block, 1 warn.](docs/demo-site.gif)
 
-*Real output of `site` on [examples/site](examples/site), lint only, no model.*
+*Real output of `idgate site examples/site --lint-only --include-ts` on [examples/site](examples/site), shortened to three of the seven blocked lines. No model is used.*
 
 ## How it works
 

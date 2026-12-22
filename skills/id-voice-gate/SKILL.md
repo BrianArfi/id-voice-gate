@@ -1,6 +1,6 @@
 ---
 name: id-voice-gate
-description: Checks Indonesian text for phrasing that reads like a translation, with offline lint rules and an LLM judge that quotes each problem with a fix. Use when writing or reviewing an Indonesian post, caption, chat reply, web page, app string or subtitle before it is published, or when someone says it sounds "aneh" or "kayak terjemahan". Not for spelling, grammar, fact checks or other languages.
+description: Checks whether Indonesian text reads like a translation and gives a fix for each bad line. Run it on every Indonesian text you write or are asked about, before you show it or judge it yourself, even one sentence or a chat reply: a model does not hear its own translated phrases. For posts, captions, web pages, app strings and subtitles, or when someone asks "is this natural?", "kaku gak?", "kayak terjemahan". Not for spelling, grammar, facts or other languages.
 ---
 
 # id-voice-gate
