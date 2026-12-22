@@ -11,12 +11,14 @@ on:
 jobs:
   indonesian-copy:
     runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install git+https://github.com/BrianArfi/id-voice-gate@v1.0.0
+      - run: pip install git+https://github.com/BrianArfi/id-voice-gate@v2.0.0
 
       # 1. Lint: every Indonesian string in the paths below. No model, no secret.
       - name: Lint Indonesian copy
@@ -26,7 +28,6 @@ jobs:
       - name: Judge Indonesian copy
         if: ${{ env.ANTHROPIC_API_KEY != '' }}
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           IDGATE_JUDGE: anthropic-api
         run: idgate site content locales public --workers 4 --report idgate-report.json
 

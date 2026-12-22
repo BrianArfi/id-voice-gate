@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-`idgate` after `pip install`, or `python3 -m idgate` from a clone. Same thing.
+`idgate` after `pip install`, or `python skills/id-voice-gate/scripts/idgate.py` from a clone. Same thing.
 
 ## Exit codes
 
@@ -16,17 +16,30 @@
 
 ## check
 
-Lint and judge one text. Prints every finding, the judge's issues and, on a failure, its suggested rewrite.
+Lint and judge one text or many. Prints the findings and the judge's fixes. A text that lint blocks is not sent to the judge, unless you add `--full`.
 
 ```bash
 idgate check --text "Tiga langkah, udah."
 idgate check --file draft.md --kind post
 idgate check --file - < caption.txt --kind caption --json
+idgate check "docs/**/*.md"                      # many files, one report
+idgate check --jsonl < texts.jsonl               # {"id","text","kind","register","audience"} per line
+```
+
+`--all` prints every failing text, not only the first 20. `--nits` also prints nits (taste, never a fail). `--workers N` sets how many judge calls run at once.
+
+## fix
+
+Checks text and markdown files and puts the judge's fixes in place. It refuses a fix that changes a number, URL, mention, hashtag or placeholder.
+
+```bash
+idgate fix --dry-run "docs/**/*.md"     # show the changes, write nothing
+idgate fix draft.md
 ```
 
 ## gate
 
-Check; on a failure use the judge's rewrite and check again, up to `--max-rounds` (default 2). The final text goes to **stdout**, the status line to **stderr**, so it fits in a pipe:
+Check. On a failure, put the judge's fixes in place (or ask for a full rewrite) and check again, up to `--max-rounds` (default 2). The final text goes to **stdout**, the status line to **stderr**, so it fits in a pipe:
 
 ```bash
 idgate gate --file caption.txt --kind caption > final.txt && publish final.txt
@@ -52,7 +65,7 @@ idgate sweep --dir content/blog --lint-only --limit 20
 
 ## site
 
-Every Indonesian string in a project: markdown and text files, JSON locale files, HTML (text, `alt`, `title`, `aria-label`, `placeholder`, meta descriptions), and with `--include-ts` string literals in `.ts .tsx .js .jsx .mjs`.
+Every Indonesian string in a project: markdown and text files, JSON locale files, HTML (text, `alt`, `title`, `aria-label`, `placeholder`, meta descriptions), Android `strings.xml`, `.arb`, `.po`, YAML, `.strings`, `.xcstrings`, `.properties`, CSV, `.srt` and `.vtt`. With `--include-ts` also string literals and JSX text in `.ts .tsx .js .jsx .mjs`.
 
 ```bash
 idgate site src/locales public --lint-only            # fast, offline, for every commit
@@ -66,7 +79,8 @@ How it decides what to read:
 
 - **JSON**: a file named `id.json`, `id-ID.json`, `*.id.json`, or inside an `id/` folder is all Indonesian. In other JSON files a string counts when it reads as Indonesian, or when it is the `id` value next to an `en` value. Keys starting with `$` or `_`, URLs, paths and emails are skipped. `en.json` and `/en/` folders are skipped.
 - **HTML**: text inside block elements. Inline tags stay in place as `<0>..</0>`, other markup as `{expr_a}`. `script`, `style`, `pre`, `code` and `svg` are skipped.
-- **TS/TSX/JS**: string literals only. Imports, object keys, `className`, `href` and similar attributes, template strings with `${}`, and keys ending in `En` are skipped. JSX text between tags is **not** extracted; move it into a locale file or a constant.
+- **TS/TSX/JS**: string literals only. Imports, object keys, `className`, `href` and similar attributes, template strings with `${}`, and keys ending in `En` are skipped. JSX text split by inline tags or `{}` comes as separate pieces.
+- **Limits**: YAML multi-line scalars, flow lists, anchors and some folded blocks are skipped. In `.po` only a filled `msgstr` is read. In `.xcstrings` only the `id` language is read.
 - **Scope**: a key or tag that looks like a title, label, button or CTA is judged as a heading. Everything else is prose.
 - **Register**: per file. A file with gw/lo anywhere is casual; a string with Anda or kami and no gw/lo stays formal inside it.
 
@@ -83,6 +97,25 @@ Batches: strings are grouped per file (per top-level section in JSON), split by 
 | `--exclude GLOB` | | skip files (repeatable), for example quotes or testimonials |
 | `--report FILE` | | per-batch results and every rewrite, as JSON |
 | `--warn` | | with `--lint-only`, also print `warn` findings |
+
+## bench, doctor, init
+
+```bash
+idgate bench                      # test the judge on the shipped texts (calls the judge)
+idgate bench --set my.jsonl       # your own {"id","text","bad":[...]} lines
+idgate doctor                     # which judge, what is loaded
+idgate doctor --call              # also send one test request
+idgate init                       # add the lint-only pre-commit hook
+idgate init --site --github-action
+```
+
+## cache, guide
+
+```bash
+idgate cache stats
+idgate cache clear
+idgate guide new my-brand         # starter file for your own style guide
+```
 
 ## mode, guides
 
@@ -112,9 +145,13 @@ idgate guides   # the shipped style guides and their paths
 
 | Variable | Default | |
 | :--- | :--- | :--- |
-| `IDGATE_JUDGE` | `claude-cli` | judge backend |
+| `IDGATE_JUDGE` | `auto` | judge backend |
 | `IDGATE_MODEL` | per backend | judge model |
 | `IDGATE_JUDGE_CMD` | | command for the `command` backend |
+| `IDGATE_JUDGE_CMD_FORMAT` | one text | `batch` sends batches to the command |
+| `IDGATE_BASE_URL`, `IDGATE_API_KEY` | | for `openai-compatible` |
+| `IDGATE_MAX_TOKENS` | | cap on the API answer |
+| `CODEX_BIN`, `GEMINI_BIN` | on PATH | Codex and Gemini binaries |
 | `IDGATE_TIMEOUT` | `240` | seconds per judge call |
 | `IDGATE_DATA_DIR` | `.idgate` | cache, log, mode |
 | `IDGATE_MODE` | `enforce` | `shadow` lets the original text pass and logs the verdict |

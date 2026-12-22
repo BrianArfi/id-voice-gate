@@ -4,22 +4,28 @@
 
 Two files carry the language knowledge, and neither is code:
 
-- **Style guides** in `idgate/guides/` ([jakarta-casual](../idgate/guides/jakarta-casual.md), [formal](../idgate/guides/formal.md)). The judge reads the whole guide on every call. Change the guide to change what "natural" means. Written in Indonesian, for Indonesian writers.
-- **Rules** in [`idgate/rules.json`](../idgate/rules.json). Regexes for the patterns that are always wrong, derived from the guide, so they fail the text even when the judge is lenient.
-- **Calque lexicon** in [`idgate/kalke_idiom.json`](../idgate/kalke_idiom.json). Calques of English idioms, loaded as extra rules (see below). The judge covers the ones the lexicon does not.
+- **Style guides** in `skills/id-voice-gate/scripts/idgate/guides/` ([jakarta-casual](../skills/id-voice-gate/scripts/idgate/guides/jakarta-casual.md), [formal](../skills/id-voice-gate/scripts/idgate/guides/formal.md)). The judge reads the guide on every call. Change the guide to change what "natural" means. Written in Indonesian, for Indonesian writers.
+- **Rules** in [`idgate/rules.json`](../skills/id-voice-gate/scripts/idgate/rules.json). Regexes for the patterns that are always wrong, derived from the guide, so they fail the text even when the judge is lenient.
+- **Calque lexicon** in [`idgate/kalke_idiom.json`](../skills/id-voice-gate/scripts/idgate/kalke_idiom.json). Calques of English idioms, loaded as extra rules (see below). The judge covers the ones the lexicon does not.
 
 ## The shipped guides
 
 | Guide | For | Pronouns |
 | :--- | :--- | :--- |
-| [`jakarta-casual`](../idgate/guides/jakarta-casual.md) | social posts, captions, landing pages, chat | gw/lo |
-| [`formal`](../idgate/guides/formal.md) | legal pages, client email, product docs, app UI | Anda/kami |
+| [`jakarta-casual`](../skills/id-voice-gate/scripts/idgate/guides/jakarta-casual.md) | social posts, captions, landing pages, chat | gw/lo |
+| [`formal`](../skills/id-voice-gate/scripts/idgate/guides/formal.md) | legal pages, client email, product docs, app UI | Anda/kami |
 
 Both guides have a section on calques of English idioms (6b in casual, 5b in formal): the back-translation test, fix the intent not the words, which English terms may stay English, and a table of common idioms. The judge reads it on every call.
 
 Both open with the same diagnosis (a sentence thought in English, swapped word by word), then cover register, sentence rhythm, loanwords, the banned translation patterns, punctuation, headings and buttons, what a rewrite may never change, and before/after examples. Use your own with `--guide path/to/guide.md`; keep it in the same shape so the judge has examples to imitate.
 
+## Other guides
+
+`ui-microcopy` is for app screens. `customer-service` is for replies to customers. Pick one with `--guide`. `idgate guides` lists all of them. `idgate guide new NAME` writes a starter file for your own.
+
 ## The rules
+
+The main rules are below. `rules.json` has the full list.
 
 | Rule | Severity | Catches | Example |
 | :--- | :--- | :--- | :--- |
@@ -46,11 +52,12 @@ Both open with the same diagnosis (a sentence thought in English, swapped word b
 | `opener_klise` | warn | cliché openers and closers | `Di era digital...`, `Yuk simak` |
 | `serapan_hindari` | warn | loanwords that read translated | `seamless`, `unlock`, `journey` |
 | `register_campur` | warn, casual only | kamu or Anda mixed into gw/lo | `Gw bantu kamu biar lo bisa` |
+| newer rules such as `penghujung_hari` | warn | English idioms translated word for word | `Di penghujung hari, yang penting hasil.` |
 | `lo_density` | warn, casual only | "lo" in almost every sentence | `Lo buka. Lo baca. Lo tulis.` |
 
 ### Calque lexicon
 
-On top of these 24, [`idgate/kalke_idiom.json`](../idgate/kalke_idiom.json) holds 207 calques of English idioms, loaded as extra lint rules whose ids start with `kalke_` (40 block, 167 warn). Each entry is an English idiom translated word for word: `english` is the source idiom, `pattern` the Indonesian forms to catch, `fix` the intent in natural words, plus `example_bad` and `example_good`.
+On top of the rules above, [`idgate/kalke_idiom.json`](../skills/id-voice-gate/scripts/idgate/kalke_idiom.json) holds calques of English idioms, loaded as extra lint rules whose ids start with `kalke_`. Each entry is an English idiom translated word for word: `english` is the source idiom, `pattern` the Indonesian forms to catch, `fix` the intent in natural words, plus `example_bad` and `example_good`.
 
 | Rule | Severity | English | Catches |
 | :--- | :--- | :--- | :--- |
@@ -80,7 +87,7 @@ Each rule in the file carries its own `why`, `fix`, `example_bad` and `example_g
    ```bash
    idgate sweep --dir my-hand-written-posts --glob "*.txt" --lint-only
    ```
-   A `block` rule should fire on almost none of them. If it fires on natural human writing, make it a `warn` or narrow the regex. (The shipped rules were calibrated this way against about 1,800 hand-written posts: `melakukan` appeared in 28 of them, which is why it is a `warn`.)
+   A `block` rule should fire on almost none of them. If it fires on natural human writing, make it a `warn` or narrow the regex. (The shipped rules were tested this way. `melakukan` showed up in hand-written posts, so it is a `warn`.)
 4. **Add the bad example to `BAD` in [`tests/test_idgate.py`](../tests/test_idgate.py)** and run the tests.
 
 To ship your own rules without forking, point `--rules` or `IDGATE_RULES` at your file.

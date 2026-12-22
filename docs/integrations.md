@@ -2,18 +2,19 @@
 
 [Back to the README](../README.md)
 
-Put the gate where text leaves your hands: a commit, a pull request, a publish script, an agent. Lint is free and instant, so run it everywhere. The judge costs a few seconds per text, so run it where text is final.
+Put the gate where text leaves your hands: a commit, a pull request, a publish script, an agent. Lint is free and local, so run it everywhere. The judge costs tokens, so run it where text is final.
 
-## Claude Code (agent skill)
+## Agent skill
 
-The repository root has a [`SKILL.md`](../SKILL.md), so it installs as a skill:
+The skill is [`skills/id-voice-gate/SKILL.md`](../skills/id-voice-gate/SKILL.md).
 
-```bash
-git clone https://github.com/BrianArfi/id-voice-gate ~/.claude/skills/id-voice-gate
-pip install ~/.claude/skills/id-voice-gate     # optional: puts `idgate` on PATH
+```
+Claude Code        claude plugin install id-voice-gate --marketplace BrianArfi/id-voice-gate
+Codex, Cursor and 40+ agents      npx skills add BrianArfi/id-voice-gate
+claude.ai          download id-voice-gate.zip from the latest release and upload it at claude.ai/customize/skills
 ```
 
-Then ask in plain words: "cek caption ini pakai id-voice-gate sebelum dipost", or "run id-voice-gate over src/locales/id.json and fix what fails". The skill tells the agent to publish only the gated text, to hold anything that fails or meets a dead judge, and never to rewrite text a human already approved.
+Then ask in plain words: "cek caption ini pakai id-voice-gate sebelum dipost", or "cek semua teks di src/locales/id.json, terus benerin yang gagal".
 
 ## pre-commit
 
@@ -23,11 +24,13 @@ Lint only, so a commit never waits on a model:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/BrianArfi/id-voice-gate
-    rev: v1.1.0
+    rev: v2.0.0
     hooks:
       - id: idgate-site     # Indonesian strings in JSON, HTML, markdown, TS/TSX
       # - id: idgate-lint   # or: markdown and text files only
 ```
+
+`idgate init` writes this entry for you.
 
 ## GitHub Actions
 
