@@ -103,6 +103,7 @@ Batches: strings are grouped per file (per top-level section in JSON), split by 
 ```bash
 idgate bench                      # test the judge on the shipped texts (calls the judge)
 idgate bench --set my.jsonl       # your own {"id","text","bad":[...]} lines
+idgate bench --lint-only          # the rules alone: free, offline
 idgate doctor                     # which judge, what is loaded
 idgate doctor --call              # also send one test request
 idgate init                       # add the lint-only pre-commit hook

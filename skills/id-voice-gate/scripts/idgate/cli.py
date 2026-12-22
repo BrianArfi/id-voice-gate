@@ -275,8 +275,16 @@ def _cmd_gate(a):
     return _exit_code(g["passed"], g["report"]["judge_available"])
 
 
+def _must_exist(paths):
+    """A misspelled folder has no bad text in it, so a gate must never call it a pass."""
+    gone = [p for p in paths if not os.path.exists(p)]
+    if gone:
+        raise many.InputError("no such path: %s" % ", ".join(gone))
+
+
 def _cmd_sweep(a):
     _apply_settings(a)
+    _must_exist([a.dir])
     files = []
     for root, dirs, names in os.walk(a.dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in site.SKIP_DIRS)
@@ -336,7 +344,7 @@ def _cmd_sweep(a):
 
 # ─────────────────────────── site ───────────────────────────
 
-def _site_lint(units, show_warn, as_json):
+def _site_lint(units, show_warn, as_json, files):
     blocks = warns = 0
     out = []
     for u in units:
@@ -358,7 +366,8 @@ def _site_lint(units, show_warn, as_json):
     if as_json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
     else:
-        print("[idgate] %d Indonesian strings checked: %d block, %d warn (lint only)" % (len(units), blocks, warns))
+        print("[idgate] %d files, %d Indonesian strings checked: %d block, %d warn (lint only)" % (
+            files, len(units), blocks, warns))
     return 1 if blocks else 0
 
 
@@ -412,6 +421,7 @@ def _site_results(batches, a):
 
 def _cmd_site(a):
     _apply_settings(a)
+    _must_exist(a.paths)
     files = site.walk(a.paths, include_ts=a.include_ts, exclude=a.exclude or ())
     units = site.extract(files, include_ts=a.include_ts)
     if a.only:
@@ -423,7 +433,7 @@ def _cmd_site(a):
         print("[idgate] %d units from %d files written to %s" % (len(units), len(files), a.dump))
         return 0
     if _lint_only(a):
-        return _site_lint(units, a.warn, a.json)
+        return _site_lint(units, a.warn, a.json, len(files))
 
     batches = site.build_batches(units, a.batch_chars)
     print("[idgate] %d files, %d Indonesian strings, %d batches, %d characters" % (
@@ -511,7 +521,7 @@ def _cmd_guides(a):
 def _cmd_bench(a):
     _apply_settings(a)
     ctx = {"source": "bench"}
-    return bench.command(a, ctx)
+    return bench.command(a, ctx, _lint_only(a))
 
 
 def _cmd_doctor(a):
@@ -622,6 +632,7 @@ def build_parser():
     p = sub.add_parser("bench", help="measure a judge on the labelled test set (calls the judge)")
     judge_opts(p)
     p.add_argument("--set", metavar="FILE", help='your own JSON lines: {"id","text","bad":[...]} per line')
+    p.add_argument("--lint-only", action="store_true", help="measure the rules alone: no judge, free, offline")
     p.add_argument("--workers", type=int, default=4, help="judge calls run in parallel")
     p.add_argument("--guide", help="style guide: a shipped name or a path")
     p.add_argument("--data-dir")

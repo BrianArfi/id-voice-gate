@@ -611,6 +611,13 @@ class TestSite(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("punch_x_udah", r.stdout)
 
+    def test_a_missing_folder_is_never_a_pass(self):
+        for args in (["site", "nothere", "--lint-only"], ["site", self.site, "nothere", "--plan"],
+                     ["sweep", "--dir", "nothere", "--lint-only"]):
+            r = self.run_cli(*args)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("no such path: nothere", r.stdout + r.stderr)
+
     def test_site_fix_writes_back(self):
         r = self.run_cli("site", self.site, "--include-ts", "--fix", "--judge", "command", "--judge-cmd", FAKE_CMD,
                          "--workers", "2")

@@ -40,6 +40,14 @@ class TestBench(CliBase):
         self.assertEqual((r["bad"], r["natural"], r["caught"]), (0, 0, 0))
         self.assertEqual(len(r["unavailable"]), 4)
 
+    def test_rules_alone(self):
+        p = self.cli("bench", "--json", "--lint-only")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual((r["bad"], r["natural"], r["calls"], r["tokens_in"]), (24, 24, 0, 0))
+        self.assertGreater(r["caught"], r["false_alarms"])
+        self.assertIn("rules only, no judge", self.cli("bench", "--judge", "none").stdout)
+
     def test_shipped_set(self):
         p = self.cli("bench", "--json", *JUDGE)
         self.assertEqual(p.returncode, 0, p.stderr)
