@@ -63,11 +63,11 @@ The last two commands use no model. Both find problems, so they end with exit co
 Now use a judge (a language model). `idgate doctor` shows which one it found, for example Claude Code with your own login:
 
 ```bash
-idgate check --file examples/draft-bad.md
+idgate check --full --file examples/draft-bad.md
 idgate gate --file examples/draft-bad.md
 ```
 
-`check` reports. `gate` also fixes, checks again and prints the text. Exit codes: 0 pass, 1 fail, 2 no judge answer, so hold the text.
+`check` reports. `--full` asks the judge even when lint already blocks. `gate` also fixes, checks again and prints the text. Exit codes: 0 pass, 1 fail, 2 no judge answer, so hold the text.
 
 ## New in 2.0
 
