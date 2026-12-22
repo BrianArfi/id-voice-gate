@@ -1,4 +1,4 @@
-"""Command line: idgate check | lint | gate | sweep | site | cache | mode | guides.
+"""Command line: idgate check | fix | lint | gate | sweep | site | cache | mode | guides.
 
 Exit codes: 0 pass, 1 fail, 2 judge unavailable (fail-closed: hold the text).
 """
@@ -11,7 +11,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import __version__, cache, core, judges, site
+from . import __version__, cache, core, fix, judges, many, site
 
 
 def _read_input(a):
@@ -139,6 +139,11 @@ def _print_check(res, as_json, show_rewrite=True, nits=False):
 
 def _cmd_check(a):
     _apply_settings(a)
+    ways = [bool(a.files), a.file is not None, a.text is not None, a.jsonl]
+    if sum(ways) != 1:
+        raise many.InputError("give one of: FILE..., --text TEXT, --file FILE or --jsonl")
+    if a.files or a.jsonl:
+        return _check_many(a)
     text = _read_input(a)
     lint_only = _lint_only(a)
     before = judges.stats()
@@ -149,6 +154,85 @@ def _cmd_check(a):
     if not a.json and not lint_only:
         print(_summary(before, [res]))
     return _exit_code(res["pass"], res["judge_available"], lint_only)
+
+
+def _check_many(a):
+    lint_only = _lint_only(a)
+    if a.jsonl:
+        try:
+            sys.stdin.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+        items = many.jsonl_items(sys.stdin, a.kind, _context(a))
+    else:
+        items = many.file_items(a.files, a.kind, _context(a))
+    before = judges.stats()
+    results = core.check_many(items, judge=not lint_only, use_cache=not a.no_cache, workers=a.workers,
+                              full=a.full)
+    if a.json:
+        print(many.as_json(items, results, judges.stats_since(before)))
+    else:
+        for line in many.report_lines(items, results, a.all, a.nits):
+            print(line)
+        print(_summary(before, results) + (" (lint only, not a pass to publish)" if lint_only else ""))
+    return many.exit_code(results)
+
+
+def _cmd_fix(a):
+    _apply_settings(a)
+    if _lint_only(a):
+        raise many.InputError("fix needs a judge: lint rules give hints, not replacements. Drop --judge none")
+    docs = []
+    for p in many.expand(a.files):
+        if os.path.splitext(p)[1].lower() in fix.NOT_PROSE:
+            raise many.InputError("fix is for text and markdown; for %s use: idgate site --fix %s" % (p, p))
+        try:
+            text, bom = fix.read(p)
+        except (OSError, UnicodeDecodeError) as e:
+            raise many.InputError("cannot read %s: %s" % (p, e))
+        docs.append({"id": p.replace(os.sep, "/"), "path": p, "old": text, "bom": bom})
+
+    def check(rows):
+        return core.check_many(
+            [{"text": fix.prose(d["new"] if "new" in d else d["old"]), "kind": a.kind,
+              "context": dict(_context(a), item_id=d["id"], source=a.source or "fix")} for d in rows],
+            use_cache=not a.no_cache, workers=a.workers, full=True)
+
+    before = judges.stats()
+    results = check(docs)
+    changes, changed = [], []
+    for i, (d, res) in enumerate(zip(docs, results)):
+        if res["pass"] or many.state(res) == "down":
+            continue
+        j = res["judge"]
+        edits, _ = fix.plan(d["old"], (j.get("calques") or []) + (j.get("issues") or []))
+        if not edits:
+            continue
+        d["new"] = fix.apply(d["old"], edits)
+        changes += fix.diff(d["id"], d["old"], edits)
+        changed.append(i)
+    if changed and not a.dry_run:
+        for i in changed:
+            fix.write(docs[i]["path"], docs[i]["new"], docs[i]["bom"])
+        for i, res in zip(changed, check([docs[i] for i in changed])):
+            results[i] = res
+    n = len(changed)
+    if a.json:
+        print(json.dumps({"dry_run": a.dry_run, "changed": [docs[i]["id"] for i in changed],
+                          "changes": [{"at": h, "from": m[2:], "to": p[2:]} for h, m, p in changes],
+                          "report": json.loads(many.as_json(docs, results, judges.stats_since(before)))},
+                         ensure_ascii=False, separators=(",", ":")))
+    else:
+        for row in changes if a.all else changes[: many.SHOW]:
+            print("\n".join(row))
+        if not a.all and len(changes) > many.SHOW:
+            print("and %d more changed lines, --all to see them" % (len(changes) - many.SHOW))
+        for line in many.report_lines(docs, results, a.all):
+            print(line)
+        print("[idgate] %s %d of %d %s, %s" % (
+            "would change" if a.dry_run else "changed", n, len(docs), "file" if len(docs) == 1 else "files",
+            _usage(judges.stats_since(before))))
+    return many.exit_code(results)
 
 
 def _cmd_lint(a):
@@ -439,9 +523,9 @@ def build_parser():
         p.add_argument("--timeout", type=int, help="judge timeout in seconds (default 240)")
         p.add_argument("--no-cache", action="store_true", help="ask the judge again even when a verdict is cached")
 
-    def text_opts(p, needs_input=True):
+    def text_opts(p, needs_input=True, required=True):
         if needs_input:
-            g = p.add_mutually_exclusive_group(required=True)
+            g = p.add_mutually_exclusive_group(required=required)
             g.add_argument("--file", help="file to read, or - for stdin")
             g.add_argument("--text", help="text to check")
         p.add_argument("--kind", default="post", choices=core.KINDS)
@@ -461,12 +545,25 @@ def build_parser():
         p.add_argument("--nits", action="store_true", help="also print nits (taste, never a fail)")
         p.add_argument("--workers", type=int, default=4, help="judge calls run in parallel")
 
-    p = sub.add_parser("check", help="lint and judge one text")
+    p = sub.add_parser("check", help="lint and judge one text, or many files at once")
+    p.add_argument("files", nargs="*", metavar="FILE", help='files or globs ("docs/**/*.md"), one text each')
+    p.add_argument("--jsonl", action="store_true",
+                   help='many texts on stdin: {"id","text","kind","register","audience"} per line')
+    p.add_argument("--all", action="store_true", help="print every failing text, not only the first 20")
     report_opts(p)
-    text_opts(p)
+    text_opts(p, required=False)
     judge_opts(p)
     p.add_argument("--lint-only", action="store_true", help="no judge: an audit, not a pass to publish")
     p.set_defaults(fn=_cmd_check)
+
+    p = sub.add_parser("fix", help="check files and put the judge's fixes in place")
+    p.add_argument("files", nargs="+", metavar="FILE", help="text or markdown files, or globs")
+    p.add_argument("--dry-run", action="store_true", help="show the changes, write nothing")
+    p.add_argument("--all", action="store_true", help="print every change, not only the first 20")
+    p.add_argument("--workers", type=int, default=4, help="judge calls run in parallel")
+    text_opts(p, needs_input=False)
+    judge_opts(p)
+    p.set_defaults(fn=_cmd_fix)
 
     p = sub.add_parser("lint", help="deterministic rules only, no judge")
     text_opts(p)
@@ -533,7 +630,11 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     a = build_parser().parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except (many.InputError, OSError, UnicodeDecodeError) as e:
+        sys.stderr.write("[idgate] %s\n" % e)
+        return 2
 
 
 if __name__ == "__main__":
