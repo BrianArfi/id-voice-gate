@@ -19,6 +19,7 @@ Every failure raises JudgeUnavailable. The caller treats that as NOT passed.
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -150,14 +151,40 @@ def _join(system, user):
     return system + "\n\n" + user if system else user
 
 
+def _kill_tree(proc):
+    """Kill a program and its children. An npm shim (.cmd, sh) starts the real program as a
+    child: killing only the shim leaves the child holding the pipes, and we would wait for it."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=10)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    proc.kill()
+
+
 def _run(label, cmd, stdin, timeout, **kw):
     try:
-        return subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, **kw)
-    except subprocess.TimeoutExpired:
-        raise JudgeUnavailable("%s timed out after %ss" % (label, timeout))
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace",
+                                start_new_session=os.name != "nt", **kw)
     except OSError as e:
         raise JudgeUnavailable("%s could not start: %s" % (label, e))
+    try:
+        out, err = proc.communicate(stdin, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        raise JudgeUnavailable("%s timed out after %ss" % (label, timeout))
+    except BaseException:
+        _kill_tree(proc)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def _failed(label, proc, detail=""):
@@ -347,7 +374,7 @@ def _openai_compatible(system, user, model, timeout):
     key = os.environ.get("IDGATE_API_KEY")
     data = _post("judge API", base + "/chat/completions", {"model": model, "messages": messages},
                  {"authorization": "Bearer " + key} if key else {}, timeout)
-    u = data.get("usage") or {}
+    u = (data.get("usage") if isinstance(data, dict) else None) or {}
     _record(u.get("prompt_tokens"), u.get("completion_tokens"))
     try:
         return data["choices"][0]["message"]["content"] or ""
