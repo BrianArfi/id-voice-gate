@@ -77,6 +77,7 @@ class TestCheckMany(CliBase):
 
     def test_input_errors_are_one_line(self):
         for args, stdin, word in ((("check", "no/such/*.md"), None, "no file matches"),
+                                  (("check", "Gak ribet."), None, "Words to check go behind --text"),
                                   (("check", "--jsonl"), "{oops\n", "line 1 is not JSON"),
                                   (("check", "--jsonl"), '{"id": 1}\n', 'no "text"'),
                                   (("check",), None, "give one of"),

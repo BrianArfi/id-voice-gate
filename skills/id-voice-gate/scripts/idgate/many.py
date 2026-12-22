@@ -27,7 +27,8 @@ def expand(patterns):
                 if os.path.isfile(p) and not any(d in site.SKIP_DIRS and d not in pat for d in parts):
                     found.append(p)
             if not found:
-                raise InputError("no file matches %r: check the path, and quote the pattern" % pat)
+                raise InputError("no file matches %r: check the path, and quote the pattern%s" % (
+                    pat, ". Words to check go behind --text" if " " in pat.strip() else ""))
         for p in found:
             real = os.path.normcase(os.path.realpath(p))
             if real not in seen:
