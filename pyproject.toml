@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "id-voice-gate"
-version = "1.1.0"
+version = "2.0.0"
 description = "Catch Indonesian text that reads like a translation, before it ships. Lint plus an LLM judge, with a safe auto-rewrite."
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [{name = "Brian Arfi Faridhi"}]
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 dependencies = []
 keywords = ["indonesian", "bahasa-indonesia", "linter", "ai-writing", "claude-code", "llm", "localization"]
 classifiers = [
@@ -28,7 +28,8 @@ Changelog = "https://github.com/BrianArfi/id-voice-gate/blob/main/CHANGELOG.md"
 idgate = "idgate.cli:main"
 
 [tool.setuptools]
+package-dir = {"" = "skills/id-voice-gate/scripts"}
 packages = ["idgate"]
 
 [tool.setuptools.package-data]
-idgate = ["rules.json", "kalke_idiom.json", "guides/*.md"]
+idgate = ["rules.json", "kalke_idiom.json", "judge_set.jsonl", "guides/*.md"]

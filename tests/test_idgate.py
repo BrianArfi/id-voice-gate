@@ -20,7 +20,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+SCRIPTS = os.path.join(ROOT, "skills", "id-voice-gate", "scripts")
+sys.path.insert(0, SCRIPTS)
 
 import idgate  # noqa: E402
 from idgate import core, judges, site  # noqa: E402
@@ -110,7 +111,7 @@ class Base(unittest.TestCase):
             e.pop(k, None)
         e.update(env or {})
         return subprocess.run([sys.executable, "-m", "idgate"] + list(args), capture_output=True, text=True,
-                              encoding="utf-8", env=dict(e, PYTHONPATH=ROOT), cwd=cwd or ROOT)
+                              encoding="utf-8", env=dict(e, PYTHONPATH=SCRIPTS), cwd=cwd or ROOT)
 
 
 # ─────────────────────────── regression: the reason this exists ───────────────────────────

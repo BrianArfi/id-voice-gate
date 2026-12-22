@@ -1,0 +1,19 @@
+{
+  "name": "id-voice-gate",
+  "owner": {
+    "name": "Brian Arfi",
+    "url": "https://brianarfi.com"
+  },
+  "metadata": {
+    "description": "Catch Indonesian text that reads like a translation before it ships: offline lint rules plus a batched LLM judge that quotes each problem with a fix.",
+    "version": "2.0.0"
+  },
+  "plugins": [
+    {
+      "name": "id-voice-gate",
+      "source": "./",
+      "description": "Catch Indonesian text that reads like a translation before it ships: offline lint rules plus a batched LLM judge that quotes each problem with a fix.",
+      "version": "2.0.0"
+    }
+  ]
+}

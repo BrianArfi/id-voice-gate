@@ -1,0 +1,19 @@
+{
+  "name": "id-voice-gate",
+  "version": "2.0.0",
+  "description": "Catch Indonesian text that reads like a translation before it ships: offline lint rules plus a batched LLM judge that quotes each problem with a fix.",
+  "author": {
+    "name": "Brian Arfi",
+    "url": "https://brianarfi.com"
+  },
+  "homepage": "https://brianarfi.com/skills/id-voice-gate",
+  "repository": "https://github.com/BrianArfi/id-voice-gate",
+  "license": "Apache-2.0",
+  "keywords": [
+    "indonesian",
+    "bahasa-indonesia",
+    "linter",
+    "ai-writing",
+    "localization"
+  ]
+}
