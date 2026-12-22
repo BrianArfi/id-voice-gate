@@ -1,4 +1,4 @@
-"""Command line: idgate check | fix | lint | gate | sweep | site | bench | cache | mode | guides.
+"""Command line: idgate check | fix | lint | gate | sweep | site | bench | doctor | init | cache | mode | guides.
 
 Exit codes: 0 pass, 1 fail, 2 judge unavailable (fail-closed: hold the text).
 """
@@ -11,7 +11,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import __version__, bench, cache, core, fix, judges, many, site
+from . import __version__, bench, cache, core, doctor, fix, judges, many, scaffold, site
 
 
 def _read_input(a):
@@ -514,6 +514,11 @@ def _cmd_bench(a):
     return bench.command(a, ctx)
 
 
+def _cmd_doctor(a):
+    _apply_settings(a)
+    return doctor.command(a)
+
+
 def build_parser():
     ap = argparse.ArgumentParser(
         prog="idgate",
@@ -622,6 +627,20 @@ def build_parser():
     p.add_argument("--data-dir")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_bench)
+
+    p = sub.add_parser("doctor", help="which judge, is it logged in, what is loaded")
+    judge_opts(p)
+    p.add_argument("--call", action="store_true", help="also send one tiny test request to the judge")
+    p.add_argument("--rules")
+    p.add_argument("--data-dir")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_doctor)
+
+    p = sub.add_parser("init", help="add the lint-only pre-commit hook to this project")
+    p.add_argument("--github-action", action="store_true", help="also write .github/workflows/idgate.yml")
+    p.add_argument("--site", action="store_true", help="also lint locale files and pages")
+    p.add_argument("--dir", default=".", help="project folder (default: here)")
+    p.set_defaults(fn=scaffold.init)
 
     p = sub.add_parser("cache", help="verdict cache: stats or clear")
     p.add_argument("action", choices=("stats", "clear"))
