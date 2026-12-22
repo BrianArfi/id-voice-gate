@@ -1,4 +1,4 @@
-"""Command line: idgate check | fix | lint | gate | sweep | site | cache | mode | guides.
+"""Command line: idgate check | fix | lint | gate | sweep | site | bench | cache | mode | guides.
 
 Exit codes: 0 pass, 1 fail, 2 judge unavailable (fail-closed: hold the text).
 """
@@ -11,7 +11,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import __version__, cache, core, fix, judges, many, site
+from . import __version__, bench, cache, core, fix, judges, many, site
 
 
 def _read_input(a):
@@ -508,6 +508,12 @@ def _cmd_guides(a):
     return 0
 
 
+def _cmd_bench(a):
+    _apply_settings(a)
+    ctx = {"source": "bench"}
+    return bench.command(a, ctx)
+
+
 def build_parser():
     ap = argparse.ArgumentParser(
         prog="idgate",
@@ -607,6 +613,15 @@ def build_parser():
     p.add_argument("--data-dir")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_site)
+
+    p = sub.add_parser("bench", help="measure a judge on the labelled test set (calls the judge)")
+    judge_opts(p)
+    p.add_argument("--set", metavar="FILE", help='your own JSON lines: {"id","text","bad":[...]} per line')
+    p.add_argument("--workers", type=int, default=4, help="judge calls run in parallel")
+    p.add_argument("--guide", help="style guide: a shipped name or a path")
+    p.add_argument("--data-dir")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_bench)
 
     p = sub.add_parser("cache", help="verdict cache: stats or clear")
     p.add_argument("action", choices=("stats", "clear"))
