@@ -11,7 +11,7 @@ Version 2 asks the judge about many texts in one call. It needs far fewer tokens
 ### New
 - `idgate check` takes many files, globs, or JSON lines on stdin (`--jsonl`), and prints one report.
 - `idgate fix`: puts the judge's small fixes into text and markdown files. `--dry-run` shows them first.
-- `idgate bench`: tests a judge on 48 labelled texts, or on your own set (`--set`) `--lint-only` measures the rules alone, without a judge.
+- `idgate bench`: tests a judge on 48 labelled texts, or on your own set (`--set`). `--lint-only` measures the rules alone, without a judge.
 - `idgate doctor`: shows which judge is used and what is loaded. `--call` also sends one test request.
 - `idgate init`: adds a lint-only pre-commit hook. `--github-action` adds a workflow.
 - `idgate guide new NAME`: starter file for your own style guide.
