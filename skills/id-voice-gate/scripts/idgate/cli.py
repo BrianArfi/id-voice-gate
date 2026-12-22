@@ -19,8 +19,16 @@ def _read_input(a):
         return a.text
     if a.file == "-":
         return sys.stdin.read()
-    with open(a.file, encoding="utf-8") as fh:
-        return fh.read()
+    try:
+        with open(a.file, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError) as e:
+        raise many.InputError("cannot read %s: %s" % (a.file, getattr(e, "strerror", None) or e))
+
+
+def _one_of(what, *given):
+    if sum(1 for g in given if g) != 1:
+        raise many.InputError("give one of: " + what)
 
 
 def _apply_settings(a):
@@ -139,9 +147,7 @@ def _print_check(res, as_json, show_rewrite=True, nits=False):
 
 def _cmd_check(a):
     _apply_settings(a)
-    ways = [bool(a.files), a.file is not None, a.text is not None, a.jsonl]
-    if sum(ways) != 1:
-        raise many.InputError("give one of: FILE..., --text TEXT, --file FILE or --jsonl")
+    _one_of("FILE..., --text TEXT, --file FILE or --jsonl", a.files, a.file is not None, a.text is not None, a.jsonl)
     if a.files or a.jsonl:
         return _check_many(a)
     text = _read_input(a)
@@ -237,21 +243,29 @@ def _cmd_fix(a):
 
 def _cmd_lint(a):
     _apply_settings(a)
-    text = _read_input(a)
+    _one_of("FILE..., --text TEXT or --file FILE", a.files, a.file is not None, a.text is not None)
     ctx = _context(a)
-    f = core.lint(text, a.kind, ctx) + core.run_extra_checks(text, a.kind, ctx)
+    texts = many.file_items(a.files, a.kind, ctx) if a.files else [{"id": "", "text": _read_input(a)}]
+    rows = [(t["id"], core.lint(t["text"], a.kind, ctx) + core.run_extra_checks(t["text"], a.kind, ctx)) for t in texts]
+    n = sum(len(core.blocking(f)) for _, f in rows)
     if a.json:
-        print(json.dumps(f, ensure_ascii=False, indent=2))
-    else:
-        for x in f:
-            print("[%s] %s  line %s: %s" % (x["severity"], x["rule"], x.get("line"), x.get("match") or x.get("detail", "")))
-        n = len(core.blocking(f))
-        print("%s  %d block, %d warn" % ("FAIL" if n else "PASS", n, len(f) - n))
-    return 1 if core.blocking(f) else 0
+        print(json.dumps([{"id": i, "findings": f} for i, f in rows] if a.files else rows[0][1],
+                         ensure_ascii=False, indent=2))
+        return 1 if n else 0
+    for name, found in rows:
+        for x in found:
+            at = ("%s:%s" % (name, x["line"]) if x.get("line") else name) if name else "line %s" % x["line"] if x.get("line") else "text"
+            print('[%s] %s  "%s" -> %s  (%s)' % (x["severity"], at, x.get("match") or x.get("detail", ""),
+                                                x.get("fix") or x.get("why", ""), x["rule"]))
+    files = "%d files, " % len(rows) if len(rows) > 1 else ""
+    print("%s  %s%d block, %d warn" % ("FAIL" if n else "PASS", files, n, sum(len(f) for _, f in rows) - n))
+    return 1 if n else 0
 
 
 def _cmd_gate(a):
     _apply_settings(a)
+    _one_of("FILE, --text TEXT or --file FILE", a.path, a.file is not None, a.text is not None)
+    a.file = a.path or a.file
     text = _read_input(a)
     lint_only = _lint_only(a)
     if lint_only:
@@ -284,6 +298,8 @@ def _must_exist(paths):
 
 def _cmd_sweep(a):
     _apply_settings(a)
+    _one_of("DIR or --dir DIR", a.path, a.dir)
+    a.dir = a.path or a.dir
     _must_exist([a.dir])
     files = []
     for root, dirs, names in os.walk(a.dir):
@@ -587,11 +603,13 @@ def build_parser():
     p.set_defaults(fn=_cmd_fix)
 
     p = sub.add_parser("lint", help="deterministic rules only, no judge")
-    text_opts(p)
+    p.add_argument("files", nargs="*", metavar="FILE", help="files or globs, one text each")
+    text_opts(p, required=False)
     p.set_defaults(fn=_cmd_lint)
 
     p = sub.add_parser("gate", help="check, rewrite on failure, check again; prints the final text")
-    text_opts(p)
+    p.add_argument("path", nargs="?", metavar="FILE", help="the text to print, fixed if needed")
+    text_opts(p, required=False)
     judge_opts(p)
     p.add_argument("--max-rounds", type=int, default=2)
     p.add_argument("--no-rewrite", action="store_true", help="check only: for text a human already approved")
@@ -599,10 +617,11 @@ def build_parser():
     p.set_defaults(fn=_cmd_gate)
 
     p = sub.add_parser("sweep", help="check every file in a folder, one file = one text")
+    p.add_argument("path", nargs="?", metavar="DIR", help="the folder")
     text_opts(p, needs_input=False)
     judge_opts(p)
     report_opts(p)
-    p.add_argument("--dir", required=True)
+    p.add_argument("--dir", help="the same folder, as a flag")
     p.add_argument("--glob", default="*.md")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--lint-only", action="store_true")

@@ -197,7 +197,8 @@ _JSX_TAG = re.compile(r"</?\d+>")
 
 
 def strip_frontmatter(text):
-    return _FRONTMATTER.sub("", text or "", count=1)
+    """Without the front matter. Its lines stay, empty, so a line number is still the line in the file."""
+    return _FRONTMATTER.sub(lambda m: "\n" * m.group(0).count("\n"), text or "", count=1)
 
 
 def _lint_lines(text, kind):

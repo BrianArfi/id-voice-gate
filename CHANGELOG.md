@@ -55,6 +55,8 @@ That is about 60 times fewer tokens and 37 to 85 times cheaper per text. The 1.1
 - `site` reads a JSON locale file with a BOM, and UTF-16 `.strings` files.
 - `site --fix` refuses a rewrite that loses a placeholder.
 - `site` and `sweep` on a folder that does not exist now stop with exit code 2. They used to report 0 files and pass.
+- The line number of a finding is right in a file with front matter. It used to count from the end of the front matter.
+- `lint`, `gate` and `sweep` take a path without a flag, like `check` does: `idgate lint "docs/**/*.md"`. `lint` also prints the fix.
 
 ## [1.1.0] - 2026-12-06
 

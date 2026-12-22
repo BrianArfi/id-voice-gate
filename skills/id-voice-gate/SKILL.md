@@ -31,7 +31,7 @@ All start with `python SKILL_DIR/scripts/idgate.py`.
 | Job | Command |
 | --- | --- |
 | Put the judge's fixes into text or markdown files | `fix FILE --dry-run`, then `fix FILE` |
-| Print text that is safe to publish (may rewrite) | `gate --file FILE --kind caption` |
+| Print text that is safe to publish (may rewrite) | `gate FILE --kind caption` |
 | Locale files, pages, app strings, subtitles | `site PATH --lint-only`, then without `--lint-only`; `--fix` writes back |
 | Also read TS, TSX and JSX | `site PATH --include-ts` |
 | Which judge, is it logged in | `doctor` (`--call` sends a tiny test request) |

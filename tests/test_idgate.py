@@ -560,6 +560,46 @@ class TestCli(Base):
         r = self.run_cli("lint", "--text", "Gak ribet.")
         self.assertEqual(r.returncode, 1)
         self.assertIn("punch_gak_ribet", r.stdout)
+        self.assertIn('line 1  "Gak ribet." -> ', r.stdout)
+
+    def _write(self, name, body):
+        p = os.path.join(self.tmp, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        return p
+
+    def test_line_number_is_the_line_in_the_file(self):
+        head = "---\ntitle: Halo\ntags: a\nlang: id\n---\n\nGw pakai tiap hari.\n"
+        p = self._write("fm/a.md", head + "Tiga langkah, udah.\n")
+        good = self._write("fm/b.md", head)
+        for r in (self.run_cli("lint", p), self.run_cli("lint", p, good)):
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("fm/a.md:8  ", r.stdout)
+        self.assertIn("2 files, 1 block", r.stdout)
+        self.assertIn("line 8  ", self.run_cli("lint", "--file", p).stdout)
+        self.assertEqual(self.run_cli("lint", good).returncode, 0)
+        rows = json.loads(self.run_cli("lint", p, good, "--json").stdout)
+        self.assertEqual([len(x["findings"]) for x in rows], [1, 0])
+        self.assertEqual(rows[0]["findings"][0]["line"], 8)
+
+    def test_a_path_needs_no_flag(self):
+        r = self.run_cli("gate", "examples/draft-bad.md", "--judge", "command", "--judge-cmd", FAKE_CMD)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Cuma tiga langkah.", r.stdout)
+        self._write("one/a.md", "Gw pakai tiap hari.\n")
+        r = self.run_cli("sweep", os.path.join(self.tmp, "one"), "--lint-only")
+        self.assertIn("1 files, 0 failed", r.stdout)
+        for cmd, extra in (("lint", ["--text", "a b"]), ("gate", ["--text", "a b"]), ("sweep", ["--dir", self.tmp])):
+            for args in ([], ["x.md"] + extra):
+                r = self.run_cli(cmd, *args)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("give one of: ", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        for cmd in ("lint", "gate", "check"):
+            r = self.run_cli(cmd, "--file", os.path.join(self.tmp, "no.md"))
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
 
     def test_sweep_lint_only(self):
         d = os.path.join(self.tmp, "sw")

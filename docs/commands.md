@@ -42,16 +42,17 @@ idgate fix draft.md
 Check. On a failure, put the judge's fixes in place (or ask for a full rewrite) and check again, up to `--max-rounds` (default 2). The final text goes to **stdout**, the status line to **stderr**, so it fits in a pipe:
 
 ```bash
-idgate gate --file caption.txt --kind caption > final.txt && publish final.txt
-idgate gate --file approved.md --no-rewrite     # a human already approved it: check only
+idgate gate caption.txt --kind caption > final.txt && publish final.txt
+idgate gate approved.md --no-rewrite     # a human already approved it: check only
 ```
 
 ## lint
 
-Rules only. No model, no network, instant. Exit 1 on any `block` finding.
+Rules only. No model, no network, instant. Each finding is one line: where, the words, the fix, the rule. Exit 1 on any `block` finding.
 
 ```bash
-idgate lint --file draft.md
+idgate lint draft.md "posts/**/*.md"
+idgate lint --text "Gak ribet."
 ```
 
 ## sweep
@@ -59,8 +60,8 @@ idgate lint --file draft.md
 One file is one text. Frontmatter is stripped first.
 
 ```bash
-idgate sweep --dir content/blog --glob "*.md"
-idgate sweep --dir content/blog --lint-only --limit 20
+idgate sweep content/blog --glob "*.md"
+idgate sweep content/blog --lint-only --limit 20
 ```
 
 ## site
