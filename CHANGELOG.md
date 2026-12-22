@@ -23,13 +23,13 @@ Version 2 asks the judge about many texts in one call. It needs far fewer tokens
 ### Faster and cheaper
 Measured with Claude Sonnet 5.5 on the 48 texts in the repo:
 
-| | 1.1.0 | 2.0.0 |
-| :--- | :--- | :--- |
-| Tokens per text | 52,786 | about 870 |
-| Cost per text | $0.155 | $0.0018 to $0.0041 |
-| Time per text | 5.1 s | 0.2 to 0.3 s |
+| | 1.1.0 | 2.0.0, many texts at once | 2.0.0, one text alone |
+| :--- | :--- | :--- | :--- |
+| Tokens per text | 52,786 | about 870 | about 8,050 |
+| Cost per text | $0.155 | $0.0018 to $0.0041 | $0.0042 to $0.033 |
+| Time per text | 5.1 s | 0.2 to 0.3 s | 3.2 to 3.9 s |
 
-That is about 60 times fewer tokens and 37 to 85 times cheaper per text. The 1.1.0 numbers are the average of 6 texts. The 2.0.0 time is low because calls run in parallel. This is a small set on one machine, written and labelled by the same people.
+That is about 60 times fewer tokens and 37 to 85 times cheaper per text, or 6.5 times fewer tokens for one text alone. The 1.1.0 numbers are the average of 6 texts. The time for many texts is low because calls run in parallel. This is a small set on one machine, written and labelled by the same people.
 
 - One call holds up to 12 texts or 6,000 characters.
 - A text that lint blocks does not go to the judge, unless you add `--full`.

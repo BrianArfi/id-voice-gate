@@ -33,10 +33,11 @@ The set is 48 made-up texts that ship in the repo: 24 translated and 24 natural.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1.1.0, Sonnet 5.5, one text per call | 52,786 | $0.155 | 5.1 s | not measured | not measured |
 | 2.0.0, Sonnet 5.5, up to 12 per call | about 870 | $0.0018 to $0.0041 | 0.2 to 0.3 s | 166 of 168 (7 runs) | 0 of 168 |
+| 2.0.0, Sonnet 5.5, one text alone | about 8,050 | $0.0042 to $0.033 | 3.2 to 3.9 s | not measured | not measured |
 | 2.0.0, Haiku 5.5 | about 1,150 | $0.0002 to $0.0003 | 0.4 to 0.5 s | 66 of 72 (3 runs) | 0 of 72 |
 | Rules alone, no model | 0 | $0 | 0.005 s | 1 of 24, a warning on 7 more | 0 of 24, a warning on 1 |
 
-- The 1.1.0 row is the average of 6 texts, through Claude Code.
+- The 1.1.0 row is the average of 6 texts, through Claude Code. The row for one text alone is 3 runs.
 - The Sonnet cost is lower with a warm prompt cache and higher with a cold one.
 - The time per text is low because calls run in parallel.
 - A cheaper model misses a little more. Haiku missed the same two texts in each run.
