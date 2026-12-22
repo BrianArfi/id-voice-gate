@@ -5,10 +5,9 @@
 
 hero-anim.html    -> docs/hero.gif          the hero still (hero.html) in motion
 before-after.html -> docs/before-after.gif  four rule examples, flagged, then wiped to the fix
-how-it-works.html -> docs/how-it-works.gif  lint, judge, rewrite, re-check, rewrite guard, exit codes
 
-The real recordings have their own scripts: demo.py (docs/demo.gif, real judge) and
-demo_site.py (docs/demo-site.gif, lint only). render.py renders docs/hero.png.
+The real recording has its own script: demo_site.py (docs/demo-site.gif, lint only).
+hero.gif is then retimed to 9 seconds (frame times x 0.9).
 """
 import subprocess
 import sys
@@ -21,7 +20,6 @@ JOBS = [
     # source, output, width, height, seconds
     ("hero-anim.html", "hero.gif", 1600, 800, 10),
     ("before-after.html", "before-after.gif", 1200, 700, 10),
-    ("how-it-works.html", "how-it-works.gif", 1200, 700, 12.2),
 ]
 
 for src, out, w, h, dur in JOBS:

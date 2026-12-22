@@ -1,0 +1,6 @@
+{"scenes": [
+ {"name": "social", "template": "social", "still": "../social.png",
+  "alt": "id-voice-gate: a check that catches Indonesian text that reads translated from English, before it goes out.",
+  "data": {"title": "id-voice-gate", "line": "Catch Indonesian that reads translated from English before it goes out.",
+           "repo": "github.com/BrianArfi/id-voice-gate", "prompt": "idgate check --lint-only --text \"Tiga langkah, udah.\""}}
+]}
