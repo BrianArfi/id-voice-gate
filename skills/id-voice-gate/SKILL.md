@@ -1,6 +1,6 @@
 ---
 name: id-voice-gate
-description: Checks whether Indonesian text reads like a translation and gives a fix for each bad line. Run it on every Indonesian text you write or are asked about, before you show it or judge it yourself, even one sentence or a chat reply: a model does not hear its own translated phrases. For posts, captions, web pages, app strings and subtitles, or when someone asks "is this natural?", "kaku gak?", "kayak terjemahan". Not for spelling, grammar, facts or other languages.
+description: Checks whether Indonesian text reads like a translation and gives a fix for each bad line. Run it on every Indonesian text you write or are asked about, before you show it or judge it yourself, even one sentence or a chat reply, because a model does not hear its own translated phrases. For posts, captions, web pages, app strings and subtitles, or when someone asks "is this natural?", "kaku gak?", "kayak terjemahan". Not for spelling, grammar, facts or other languages.
 ---
 
 # id-voice-gate
