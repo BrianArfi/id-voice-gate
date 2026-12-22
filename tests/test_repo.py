@@ -58,7 +58,7 @@ class TestRepo(unittest.TestCase):
         meta = dict(line.split(": ", 1) for line in front.splitlines() if ": " in line)
         self.assertEqual(meta["name"], "id-voice-gate")
         self.assertLessEqual(len(meta["description"]), 500)
-        self.assertIn("Use when", meta["description"])
+        self.assertRegex(meta["description"], "Use when|Run it on")   # it says when to use it, not only what it is
         self.assertLess(len(text.encode("utf-8")), 12 * 1024)
 
     def test_paths_named_in_skill_exist(self):
