@@ -398,7 +398,7 @@ class TestBackends(Base):
             os.environ.pop("CLAUDE_BIN")
         self.assertEqual(r["judge"]["status"], "ok", r["judge"])
         self.assertFalse(r["pass"])
-        self.assertEqual(r["judge"]["rewrite"], "Lo tinggal cek.")
+        self.assertEqual(r["judge"]["issues"][0]["fix"], "Lo tinggal cek.")
 
     def test_anthropic_api_backend_against_local_server(self):
         seen = {}
@@ -407,8 +407,7 @@ class TestBackends(Base):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 seen.update(body=body, key=self.headers.get("x-api-key"), ver=self.headers.get("anthropic-version"))
-                out = json.dumps({"content": [{"type": "text", "text": '```json\n{"natural": true, "score": 5, '
-                                                                        '"issues": [], "rewrite": "x"}\n```'}]})
+                out = json.dumps({"content": [{"type": "text", "text": '```json\n{"r":[{"i":1,"ok":true}]}\n```'}]})
                 self.send_response(200)
                 self.send_header("content-type", "application/json")
                 self.end_headers()

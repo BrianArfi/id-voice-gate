@@ -33,6 +33,34 @@ CALQUES = [
 ]
 
 
+def batch_entry(row):
+    """One row of a batch answer for {"i", "text"}."""
+    text = row["text"]
+    calque = [[q, idiom, fix] for q, idiom, _, fix in CALQUES if q in text]
+    stop = [[bad, "kebaca terjemahan", good] for bad, good in FIXES if bad in text]
+    out = {"i": row["i"], "ok": not (calque or stop)}
+    if calque:
+        out["calque"] = calque
+    if stop:
+        out["stop"] = stop
+    if "banget banget" in text:
+        out["nit"] = [["banget banget", "banget"]]
+    return out
+
+
+def batch_answer(rows):
+    """FAKE_JUDGE_SHUFFLE=1 reverses the order. FAKE_JUDGE_DROP=x leaves out every text that
+    holds x. FAKE_JUDGE_DROP_ONCE=path leaves out the last text of the first call."""
+    drop, once = os.environ.get("FAKE_JUDGE_DROP"), os.environ.get("FAKE_JUDGE_DROP_ONCE")
+    out = [batch_entry(r) for r in rows if not (drop and drop in r["text"])]
+    if once and not os.path.exists(once):
+        open(once, "w").close()
+        out = out[:-1]
+    if os.environ.get("FAKE_JUDGE_SHUFFLE"):
+        out.reverse()
+    print(json.dumps({"r": out}, ensure_ascii=False))
+
+
 def main():
     if os.environ.get("FAKE_JUDGE_FAIL"):
         sys.stderr.write("fake judge: not logged in\n")
@@ -42,6 +70,15 @@ def main():
         with open(counter, "a", encoding="utf-8") as fh:
             fh.write("x")
     prompt = sys.stdin.read()
+    log = os.environ.get("FAKE_JUDGE_LOG")
+    last = prompt.rstrip().split("\n")[-1]
+    if last.startswith('[{"i":'):
+        rows = json.loads(last)
+        if log:
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rows) + "\n")
+        batch_answer(rows)
+        return 0
     m = re.search(r"<text>\n(.*)\n</text>", prompt, re.S)
     text = m.group(1) if m else ""
     rewrite, issues, calques = text, [], []

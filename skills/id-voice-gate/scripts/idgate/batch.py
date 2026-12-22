@@ -1,5 +1,5 @@
 # python-ok: public skill, runs on strangers' machines with no build step; plugin directories reject binaries
-"""Judge many texts in few calls. NOT WIRED INTO core.py YET and not tested.
+"""Judge many texts in few calls.
 
 judge_many() groups texts by register, packs up to 12 texts or 6,000 characters into one
 call, runs the calls in parallel and maps each answer by its number. A text with no usable
@@ -109,7 +109,7 @@ def verdict(text, flags):
         sents = [s for s in _SENT.split(text) if s.strip()]
         hit = sum(1 for s in sents if any(f["quote"] in s for f in bad))
         score = 1 if hit * 2 > len(sents) else 2
-    return {"natural": not bad, "score": score, "calques": flags["calques"],
+    return {"ok": not bad, "natural": not bad, "score": score, "calques": flags["calques"],
             "issues": flags["issues"], "nits": flags["nits"], "rewrite": None}
 
 
@@ -175,9 +175,7 @@ def judge_many(items, data_dir, use_cache=True, workers=4, timeout=240, command=
             keys.append(key)
             if key in jobs:
                 continue
-            entry = {"text": piece}
-            if it["kind"] in ("heading", "caption", "page"):
-                entry["kind"] = it["kind"]
+            entry = {"kind": it["kind"], "text": piece}
             for k in ("audience", "author"):
                 if it.get(k):
                     entry[k] = it[k]

@@ -4,9 +4,10 @@ Three layers per check:
 
 1. lint:  regex rules from rules.json. A `block` finding fails the text. A `warn`
           finding is a hint passed to the judge.
-2. judge: an LLM reads the text against a style guide and returns
-          {natural, score 1-5, calques, issues, rewrite}. The backend is pluggable
-          (see idgate.judges).
+2. judge: an LLM reads the texts against a style guide and returns, per text,
+          {ok, natural, score 1-5, calques, issues, nits}. Many texts share one call
+          (idgate.batch). The backend is pluggable (see idgate.judges). A Python hook or a
+          `command` judge gets one text per call and may also return a rewrite.
 3. extra: optional checkers you register yourself (Python functions or a shell
           command). Their `block` findings fail the text too.
 
@@ -26,6 +27,8 @@ import sys
 import threading
 import time
 
+from . import batch as _batch
+from . import cache as _cache
 from . import judges as _judges
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +63,7 @@ class Settings:
         self.data_dir = os.environ.get("IDGATE_DATA_DIR") or ".idgate"
         self.rules_path = os.environ.get("IDGATE_RULES") or DEFAULT_RULES
         self.guide = os.environ.get("IDGATE_GUIDE") or ""  # path or name; "" = by register
-        self.backend = os.environ.get("IDGATE_JUDGE") or "claude-cli"
+        self.backend = os.environ.get("IDGATE_JUDGE") or "auto"
         self.model = os.environ.get("IDGATE_MODEL") or ""
         self.timeout = int(os.environ.get("IDGATE_TIMEOUT") or 240)
         self.judge_cmd = os.environ.get("IDGATE_JUDGE_CMD") or ""
@@ -181,7 +184,13 @@ _FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.S)
 _FENCE = re.compile(r"^```.*?^```\s*$", re.S | re.M)
 _INLINE_CODE = re.compile(r"`[^`\n]+`")
 _URL = re.compile(r"https?://\S+|www\.\S+")
-_CASUAL = re.compile(r"\b(gw|gue|gua|lo|lu|elo|elu)\b", re.I)
+_PRONOUN = re.compile(r"\b(gw|gue|gua|lo|lu|elo|elu)\b", re.I)
+_CASUAL = re.compile(
+    r"\b(gw|gue|gua|lo|lu|elo|elu|gak|nggak|enggak|udah|aja|banget|kayak|gimana|bikin|kalo|soalnya|"
+    r"makanya|emang|cuma|biar|dong|sih|kok|deh|nih|tuh|yuk|ngasih|nentuin|kelar|pake|nyari|ngerti|"
+    r"nanya|ngomong|ngecek|ngirim|nunggu|ngerjain|nyusun|nulis|nyoba|ngobrol|ngubah)\b", re.I)
+# Bapak and Ibu count only with a capital: "ibu gw" is not a polite address.
+_FORMAL = re.compile(r"\b((?i:anda|kami|mohon|apabila|tersebut|telah|merupakan|berkenan|silakan)|Bapak|Ibu)\b")
 _HEADING_MD = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _HEADING_BOLD = re.compile(r"^\s*\*\*([^*]{1,120})\*\*\s*$")
 _JSX_TAG = re.compile(r"</?\d+>")
@@ -212,11 +221,13 @@ def _lint_lines(text, kind):
 
 
 def detect_register(text, context=None):
-    """casual when the text uses gw/lo (or context says so), else formal."""
+    """The register from the context, else by counting markers: more casual markers than
+    formal ones is casual; more formal ones, or a tie, is formal."""
     reg = (context or {}).get("register")
     if reg in REGISTERS:
         return reg
-    return "casual" if _CASUAL.search(text or "") else "formal"
+    text = text or ""
+    return "casual" if len(_CASUAL.findall(text)) > len(_FORMAL.findall(text)) else "formal"
 
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -237,7 +248,9 @@ def lint(text, kind="post", context=None, rules_path=None):
     context = context or {}
     rules = load_rules(rules_path)["rules"]
     skip = set(context.get("skip_rules") or ())
-    casual = detect_register(text, context) == "casual"
+    # gw/lo inside a mostly formal text is still a mix-up the casual-only rules must see.
+    casual = detect_register(text, context) == "casual" or (
+        context.get("register") not in REGISTERS and bool(_PRONOUN.search(text or "")))
     lines = _lint_lines(text, kind)
     findings = []
     for r in rules:
@@ -437,6 +450,31 @@ def rewrite_problems(original, rewrite, neg_allow=0):
     return probs
 
 
+# ───────────────────────────── anything to judge? ─────────────────────────────
+
+_ENGLISH = frozenset("the a an of to is are and or for with your you our we this that in on at be it from "
+                     "by not can will how what why get all more".split())
+_INDONESIAN = frozenset("yang dan di ke dari untuk buat ada akan bisa tidak bukan ini itu dengan pada juga "
+                        "sudah belum lagi jadi mau kita saya aku kamu dia mereka apa siapa kapan cara "
+                        "atau tapi karena kalau sama sampai saat baru semua lebih paling tiap setiap hari "
+                        "bagi oleh dalam harus boleh coba lihat cek pakai kirim buka tutup simpan hapus "
+                        "masuk keluar daftar mulai selesai gratis bayar beli".split())
+
+
+def has_indonesian_prose(text):
+    """False for a string with nothing to judge: under two words, only acronyms, or English.
+    When in doubt: True."""
+    body = _FENCE.sub(" ", strip_frontmatter(text))
+    words = _WORD.findall(_clean_for_entities(_INLINE_CODE.sub(" ", body)))
+    if len(words) < 2 or all(w.isupper() for w in words):
+        return False
+    low = [w.lower() for w in words]
+    if any(w in _INDONESIAN or w.endswith("nya") or _CASUAL.fullmatch(w) or _FORMAL.fullmatch(w.title())
+           for w in low):
+        return True
+    return not any(w in _ENGLISH for w in low)
+
+
 # ───────────────────────────── judge ─────────────────────────────
 
 KIND_LABEL = {
@@ -581,54 +619,40 @@ def _backend(context):
     return (context or {}).get("judge") or SETTINGS.backend
 
 
-def _cache_key(text, kind, gv, register, backend, model):
-    h = hashlib.sha256()
-    h.update((text or "").encode("utf-8"))
-    h.update(("\n\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s" % (
-        gv, kind, JUDGE_PROMPT_VERSION, backend, model, register)).encode("utf-8"))
-    return h.hexdigest()
+def _single(context, judge_fn=None):
+    """True for a judge that takes one text per call with the old prompt and answer: a Python
+    hook, or a `command` judge unless IDGATE_JUDGE_CMD_FORMAT=batch."""
+    if judge_fn or JUDGE_FN:
+        return True
+    return _backend(context) == "command" and \
+        (os.environ.get("IDGATE_JUDGE_CMD_FORMAT") or "").strip().lower() != "batch"
 
 
-def _cache_get(key):
-    p = os.path.join(SETTINGS.data_dir, "cache", key[:2], key + ".json")
-    try:
-        with open(p, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
+def _unavailable(backend, error):
+    return {"status": "unavailable", "backend": backend, "error": str(error)[:400]}
 
 
-def _cache_put(key, verdict):
-    try:
-        _ensure_data_dir()
-        d = os.path.join(SETTINGS.data_dir, "cache", key[:2])
-        os.makedirs(d, exist_ok=True)
-        tmp = os.path.join(d, key + ".%d.tmp" % os.getpid())
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(verdict, fh, ensure_ascii=False)
-        os.replace(tmp, os.path.join(d, key + ".json"))
-    except OSError:
-        pass
+def _no_guide(backend, register, context):
+    return _unavailable(backend, "style guide not found: %s" % guide_path(register, context.get("guide")))
 
 
 def run_judge(text, kind, context, findings, judge_fn=None, use_cache=True, feedback=None):
-    """-> verdict dict + {status, cached, model, backend}. status ok | unavailable | skipped.
-    Never raises."""
+    """One text to a single-format judge. -> verdict dict + {status, cached, model, backend}.
+    status ok | unavailable. Never raises."""
     context = context or {}
     register = detect_register(text, context)
     guide = guide_text(register, context.get("guide"))
-    gv = guide_version(guide)
     fn = judge_fn or JUDGE_FN
     backend = "custom" if fn is not None else _backend(context)
-    if backend == "none" and fn is None:
-        return {"status": "skipped", "backend": "none"}
     if guide is None:
-        return {"status": "unavailable", "backend": backend,
-                "error": "style guide not found: %s" % guide_path(register, context.get("guide"))}
+        return _no_guide(backend, register, context)
     model = "" if fn is not None else _judges.model_for(backend, context.get("model") or SETTINGS.model)
-    key = _cache_key(text, kind, gv, register, backend, model)
-    if use_cache and not feedback and fn is None:
-        hit = _cache_get(key)
+    command = context.get("judge_cmd") or SETTINGS.judge_cmd
+    key = _batch.cache_key(text, kind, guide_version(guide), register, JUDGE_PROMPT_VERSION, backend, model,
+                           command, context.get("audience"), context.get("author"))
+    cacheable = use_cache and fn is None
+    if cacheable and not feedback:
+        hit = _cache.get(SETTINGS.data_dir, key)
         if hit:
             hit.update(status="ok", cached=True)
             return hit
@@ -639,21 +663,53 @@ def run_judge(text, kind, context, findings, judge_fn=None, use_cache=True, feed
             raw = fn(text, kind, ctx, findings, guide)
         else:
             prompt = build_judge_prompt(text, kind, context, findings, guide, feedback)
-            raw = _judges.call(backend, prompt, model=model, timeout=SETTINGS.timeout,
-                               command=context.get("judge_cmd") or SETTINGS.judge_cmd)
+            raw = _judges.call(backend, prompt, model=model, timeout=SETTINGS.timeout, command=command)
         v = normalize_verdict(raw)
     except _judges.JudgeUnavailable as e:
-        return {"status": "unavailable", "backend": backend, "error": str(e)[:400]}
+        return _unavailable(backend, e)
     except Exception as e:  # noqa: BLE001  (a broken fake judge = same thing, fail-closed)
-        return {"status": "unavailable", "backend": backend,
-                "error": "%s: %s" % (type(e).__name__, str(e)[:300])}
+        return _unavailable(backend, "%s: %s" % (type(e).__name__, str(e)[:300]))
+    v["ok"] = v["natural"] and v["score"] >= PASS_SCORE and not v["calques"]
+    v["nits"] = []
     v["backend"] = backend
     v["model"] = model or backend
     v["latency_s"] = round(time.time() - t0, 2)
-    if use_cache and fn is None:
-        _cache_put(key, v)
+    if cacheable:
+        _ensure_data_dir()
+        _cache.put(SETTINGS.data_dir, key, v)
     v.update(status="ok", cached=False)
     return v
+
+
+def _judge_batch(jobs, use_cache, workers):
+    """Judge many prepared texts with a batch-format judge. Sets job["jv"] on each."""
+    groups = {}
+    for job in jobs:
+        ctx = job["context"]
+        backend = _backend(ctx)
+        try:
+            backend = _judges.resolve(backend)
+        except _judges.JudgeUnavailable as e:
+            job["jv"] = _unavailable(backend, e)
+            continue
+        guide = guide_text(job["register"], ctx.get("guide"))
+        if guide is None:
+            job["jv"] = _no_guide(backend, job["register"], ctx)
+            continue
+        command = (ctx.get("judge_cmd") or SETTINGS.judge_cmd) if backend == "command" else ""
+        item = {"text": job["text"], "kind": job["kind"], "register": job["register"], "guide": guide,
+                "backend": backend, "model": _judges.model_for(backend, ctx.get("model") or SETTINGS.model),
+                "audience": ctx.get("audience"), "author": ctx.get("author")}
+        groups.setdefault(command, []).append((job, item))
+    for command, pairs in groups.items():
+        try:
+            _ensure_data_dir()
+            out = _batch.judge_many([i for _, i in pairs], SETTINGS.data_dir, use_cache=use_cache,
+                                    workers=workers, timeout=SETTINGS.timeout, command=command)
+        except Exception as e:  # noqa: BLE001  fail closed
+            out = [_unavailable(i["backend"], "%s: %s" % (type(e).__name__, str(e)[:300])) for _, i in pairs]
+        for (job, _), jv in zip(pairs, out):
+            job["jv"] = jv
 
 
 # ───────────────────────────── check / gate ─────────────────────────────
@@ -673,26 +729,66 @@ def _log(row):
 
 
 def check(text, kind="post", context=None, judge=True, judge_fn=None, use_cache=True,
-          log=True, _feedback=None, _meta=None):
+          log=True, full=False, _feedback=None, _meta=None):
     """One check. -> {pass, reason, lint, blocking, judge, ...}. Never raises.
 
     judge=False (or backend 'none') = lint only. That result is an audit, not
-    permission to publish (pass_kind='lint').
+    permission to publish (pass_kind='lint'). full=True judges a text even when lint blocks it.
     """
-    context = dict(context or {})
-    if kind not in KINDS:
-        kind = "post"
-    text = text if isinstance(text, str) else ""
-    findings = lint(text, kind, context) + run_extra_checks(text, kind, context)
-    blocks = blocking(findings)
-    jv = run_judge(text, kind, context, findings, judge_fn, use_cache, _feedback) if judge \
-        else {"status": "skipped", "backend": "none"}
+    return check_many([{"text": text, "kind": kind, "context": context}], judge=judge, judge_fn=judge_fn,
+                      use_cache=use_cache, log=log, full=full, _feedback=_feedback, _meta=_meta)[0]
+
+
+def check_many(items, judge=True, judge_fn=None, use_cache=True, log=True, workers=4, full=False,
+               _feedback=None, _meta=None):
+    """Check many texts in few judge calls. items: [{"text", "kind", "context"}] (kind and
+    context optional). -> one result per item, in order, same shape as check(). Never raises."""
+    jobs = []
+    for it in items:
+        context = dict(it.get("context") or {})
+        kind = it.get("kind") if it.get("kind") in KINDS else "post"
+        text = it.get("text") if isinstance(it.get("text"), str) else ""
+        findings = lint(text, kind, context) + run_extra_checks(text, kind, context)
+        job = {"text": text, "kind": kind, "context": context, "findings": findings,
+               "blocks": blocking(findings), "register": detect_register(text, context), "jv": None}
+        if not judge or (not (judge_fn or JUDGE_FN) and _backend(context) == "none"):
+            job["jv"] = {"status": "skipped", "backend": "none"}
+        elif job["blocks"] and not full:
+            job["jv"] = {"status": "skipped", "why": "lint block"}
+        elif not has_indonesian_prose(text):
+            job["jv"] = {"status": "skipped", "why": "nothing to judge"}
+        jobs.append(job)
+
+    todo = [j for j in jobs if j["jv"] is None]
+    single = [j for j in todo if _single(j["context"], judge_fn)]
+    many = [j for j in todo if not _single(j["context"], judge_fn)]
+
+    def one(j):
+        j["jv"] = run_judge(j["text"], j["kind"], j["context"], j["findings"], judge_fn, use_cache, _feedback)
+    if len(single) > 1 and workers > 1 and not (judge_fn or JUDGE_FN):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            list(ex.map(one, single))
+    else:
+        for j in single:
+            one(j)
+    if many:
+        _judge_batch(many, use_cache, workers)
+    return [_result(j, log, _meta) for j in jobs]
+
+
+def _result(job, log, meta):
+    text, kind, context, jv = job["text"], job["kind"], job["context"], job["jv"]
+    findings, blocks, register = job["findings"], job["blocks"], job["register"]
+    why = jv.get("why")  # set only when the judge was skipped on purpose
     judged = jv.get("status") != "skipped"
 
     if not text.strip():
         passed, reason = False, "empty text"
     elif blocks:
         passed, reason = False, "lint block: " + ", ".join(sorted({f["rule"] for f in blocks}))
+    elif why == "nothing to judge":
+        passed, reason = True, "skipped: nothing to judge"
     elif not judged:
         passed, reason = True, "lint clean (lint only, no judge: not a pass to publish)"
     elif jv.get("status") != "ok":
@@ -712,17 +808,15 @@ def check(text, kind="post", context=None, judge=True, judge_fn=None, use_cache=
     if gate_mode == "shadow" and not passed and text.strip():
         passed, reason = True, "shadow (real verdict: %s)" % reason
 
-    register = detect_register(text, context)
-    gtext = guide_text(register, context.get("guide"))
     res = {
         "pass": passed, "reason": reason, "kind": kind, "mode": gate_mode,
         "verdict": verdict, "register": register,
         "judge_available": (jv.get("status") == "ok") if judged else None,
-        "pass_kind": "full" if judged else "lint",
+        "pass_kind": "full" if judged or why == "nothing to judge" else "lint",
         "lint": findings, "blocking": [f["rule"] for f in blocks],
         "judge": jv,
         "guide": os.path.basename(guide_path(register, context.get("guide"))),
-        "guide_version": guide_version(gtext),
+        "guide_version": guide_version(guide_text(register, context.get("guide"))),
         "text_sha": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
     }
     if log:
@@ -735,33 +829,67 @@ def check(text, kind="post", context=None, judge=True, judge_fn=None, use_cache=
                "lint_warn": sorted({f["rule"] for f in findings if f["severity"] == "warn"}),
                "judge_calques": [c.get("english_idiom") or c.get("quote") for c in jv.get("calques") or []],
                "judge": {k: jv.get(k) for k in ("status", "natural", "score", "cached", "backend",
-                                                  "model", "latency_s", "error") if k in jv}}
-        if _meta:
-            row.update(_meta)
+                                                "model", "latency_s", "error", "why") if k in jv}}
+        if meta:
+            row.update(meta)
         _log(row)
     return res
 
 
 def gate(text, kind="post", context=None, rewrite=True, max_rounds=2, judge_fn=None,
-         use_cache=True, log=True):
-    """Check; on failure take the judge's rewrite, check again, at most max_rounds times.
+         use_cache=True, log=True, full=False):
+    """Check; on failure repair the text, check again, at most max_rounds times.
 
     -> {final_text, passed, rounds, report}. passed False = HOLD the item. final_text is
     then only the last candidate, never permission to publish.
     """
     context = dict(context or {})
     gid = hashlib.sha256(("%s%s" % (time.time(), text)).encode("utf-8")).hexdigest()[:12]
-    current = text
+    single = _single(context, judge_fn)
     history = []
-    rounds = 0
-    shadow = mode() == "shadow"
-    res = check(current, kind, context, judge_fn=judge_fn, use_cache=use_cache, log=log,
-                _meta={"gate_id": gid, "round": 0})
-    history.append(_slim(res, current))
-    while not res["pass"] and rewrite and rounds < max_rounds and not shadow:
+
+    def run(candidate, rounds, meta=None, **kw):
+        r = check(candidate, kind, context, judge_fn=judge_fn, log=log, full=full or single,
+                  _meta=dict({"gate_id": gid, "round": rounds}, **(meta or {})), **kw)
+        history.append(_slim(r, candidate))
+        return r
+
+    res = run(text, 0, use_cache=use_cache)
+    current, rounds, down = text, 0, False
+    if rewrite and mode() != "shadow":
+        repair = _repair_single if single else _repair_batch
+        current, res, rounds, down = repair(text, res, history, run, max_rounds, use_cache, context)
+
+    passed = bool(res["pass"])
+    report = {
+        "gate_id": gid, "kind": kind, "reason": res["reason"],
+        "judge_available": False if down and not passed else res.get("judge_available"),
+        "pass_kind": res.get("pass_kind"),
+        "changed": current != text, "original_text": text,
+        "history": history, "guide": res["guide"], "guide_version": res["guide_version"],
+        "mode": res.get("mode"), "verdict": res.get("verdict"),
+    }
+    if log:
+        _log({"ts": round(time.time(), 3), "event": "gate_final", "gate_id": gid,
+              "source": context.get("source"), "item_id": context.get("item_id"),
+              "kind": kind, "passed": passed, "rounds": rounds, "reason": res["reason"],
+              "changed": current != text, "final_sha": res["text_sha"]})
+    return {"final_text": current, "passed": passed, "rounds": rounds, "report": report}
+
+
+def _neg_allow(history, candidate):
+    """A calque fix may add or drop negation words exactly as its own text does, no more."""
+    return calque_negation_delta(
+        [c for h in history for c in ((h.get("judge") or {}).get("calques") or ())], candidate)
+
+
+def _repair_single(text, res, history, run, max_rounds, use_cache, context):
+    """A judge that sends a rewrite with its verdict. -> (text, result, rounds, judge_down)."""
+    current, rounds = text, 0
+    while not res["pass"] and rounds < max_rounds:
         jv = res["judge"]
         if jv.get("status") != "ok":
-            break  # judge down or lint only: no rewrite, fail-closed
+            break  # judge down or nothing judged: no rewrite, fail-closed
         cand = jv.get("rewrite")
         patch, patch_mode = _surgical_candidate(res, current, allow_issues=(rounds == 0))
         if patch:
@@ -773,36 +901,74 @@ def gate(text, kind="post", context=None, rewrite=True, max_rounds=2, judge_fn=N
             history[-1]["note"] = "judge returned no different rewrite"
             break
         rounds += 1
-        # A calque fix may add or drop negation words exactly as its own text does, no more.
-        neg_ok = calque_negation_delta(
-            [c for h in history for c in ((h.get("judge") or {}).get("calques") or ())], cand)
-        probs = rewrite_problems(text, cand, neg_allow=neg_ok)
+        probs = rewrite_problems(text, cand, neg_allow=_neg_allow(history, cand))
         if probs:
             # The rewrite broke a fact or token: drop it, ask the judge again with the reason.
             history[-1]["rewrite_rejected"] = probs
-            res = check(current, kind, context, judge_fn=judge_fn, use_cache=False, log=log,
-                        _feedback=probs, _meta={"gate_id": gid, "round": rounds, "retry_after_reject": True})
-            history.append(_slim(res, current))
+            res = run(current, rounds, use_cache=False, _feedback=probs, meta={"retry_after_reject": True})
             continue
         current = cand
-        res = check(current, kind, context, judge_fn=judge_fn, use_cache=use_cache, log=log,
-                    _meta={"gate_id": gid, "round": rounds})
-        history.append(_slim(res, current))
+        res = run(current, rounds, use_cache=use_cache)
+    return current, res, rounds, False
 
-    passed = bool(res["pass"])
-    report = {
-        "gate_id": gid, "kind": kind, "reason": res["reason"],
-        "judge_available": res.get("judge_available"), "pass_kind": res.get("pass_kind"),
-        "changed": current != text, "original_text": text,
-        "history": history, "guide": res["guide"], "guide_version": res["guide_version"],
-        "mode": res.get("mode"), "verdict": res.get("verdict"),
-    }
-    if log:
-        _log({"ts": round(time.time(), 3), "event": "gate_final", "gate_id": gid,
-              "source": context.get("source"), "item_id": context.get("item_id"),
-              "kind": kind, "passed": passed, "rounds": rounds, "reason": res["reason"],
-              "changed": current != text, "final_sha": res["text_sha"]})
-    return {"final_text": current, "passed": passed, "rounds": rounds, "report": report}
+
+def _repair_batch(text, res, history, run, max_rounds, use_cache, context):
+    """A batch judge sends quotes and fixes only. Put each fix in place of its quote; ask for
+    a full rewrite of this one text when that is not possible or was not enough.
+    -> (text, result, rounds, judge_down)."""
+    current, rounds, patched, feedback = text, 0, False, None
+    while not res["pass"] and rounds < max_rounds:
+        jv = res["judge"]
+        if jv.get("status") != "ok" and jv.get("why") != "lint block":
+            break  # judge down: fail-closed
+        calques, issues = jv.get("calques") or [], jv.get("issues") or []
+        cand = None
+        if not patched and not feedback:
+            cand = apply_fixes(current, calques + issues)
+            if cand and (blocking(lint(cand, res["kind"], context)) or
+                         rewrite_problems(text, cand, neg_allow=_neg_allow(history, cand))):
+                cand = None
+        if cand:
+            history[-1]["fix_mode"] = "patch" if issues else "patch_calque"
+            patched = True
+        else:
+            patched = False
+            try:
+                cand = _full_rewrite(current, res, context, feedback)
+            except _judges.JudgeUnavailable as e:
+                history[-1]["note"] = "rewrite failed: %s" % str(e)[:300]
+                return current, res, rounds, True
+            if not cand or cand.strip() == current.strip():
+                history[-1]["note"] = "judge returned no different rewrite"
+                break
+        rounds += 1
+        probs = rewrite_problems(text, cand, neg_allow=_neg_allow(history, cand))
+        if probs:
+            history[-1]["rewrite_rejected"] = probs
+            feedback = probs
+            continue
+        current, feedback = cand, None
+        res = run(current, rounds, use_cache=use_cache)
+    return current, res, rounds, False
+
+
+def _full_rewrite(current, res, context, feedback):
+    """Ask for a rewrite of one text, with the one-text prompt. The judge's flags go in as
+    findings that must be gone."""
+    kind, register, jv = res["kind"], res["register"], res["judge"]
+    findings = list(res["lint"]) + [
+        {"severity": "block", "rule": "judge", "match": f.get("quote", ""),
+         "why": f.get("why") or f.get("english_idiom", ""), "fix": f.get("fix", "")}
+        for f in (jv.get("calques") or []) + (jv.get("issues") or [])]
+    guide = guide_text(register, context.get("guide"))
+    if guide is None:
+        raise _judges.JudgeUnavailable("style guide not found: %s" % guide_path(register, context.get("guide")))
+    backend = _judges.resolve(_backend(context))
+    prompt = build_judge_prompt(current, kind, dict(context, register=register), findings, guide, feedback)
+    raw = _judges.call(backend, prompt, model=_judges.model_for(backend, context.get("model") or SETTINGS.model),
+                       timeout=SETTINGS.timeout, command=context.get("judge_cmd") or SETTINGS.judge_cmd)
+    rw = raw.get("rewrite") if isinstance(raw, dict) else None
+    return rw if isinstance(rw, str) else None
 
 
 SURGICAL_MIN_SCORE = 3  # score 1-2 = mostly translated: patching phrases is not enough
@@ -840,6 +1006,7 @@ def _slim(res, text):
     j = res.get("judge") or {}
     return {"pass": res["pass"], "reason": res["reason"], "blocking": res["blocking"],
             "warn": sorted({f["rule"] for f in res["lint"] if f["severity"] == "warn"}),
-            "judge": {k: j.get(k) for k in ("status", "natural", "score", "calques", "issues", "error", "cached")
+            "judge": {k: j.get(k) for k in ("status", "why", "natural", "score", "calques", "issues", "nits",
+                                            "error", "cached")
                       if k in j},
             "text": text}

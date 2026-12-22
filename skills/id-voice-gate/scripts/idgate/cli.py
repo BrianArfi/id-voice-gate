@@ -1,4 +1,4 @@
-"""Command line: idgate check | lint | gate | sweep | site | mode | guides.
+"""Command line: idgate check | lint | gate | sweep | site | cache | mode | guides.
 
 Exit codes: 0 pass, 1 fail, 2 judge unavailable (fail-closed: hold the text).
 """
@@ -8,11 +8,10 @@ import json
 import os
 import re
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import __version__, core, judges, site
+from . import __version__, cache, core, judges, site
 
 
 def _read_input(a):
@@ -69,13 +68,42 @@ def _exit_code(passed, judge_available, lint_only=False):
     return 1
 
 
+def _usage(u):
+    parts = ["%d %s" % (u["calls"], "call" if u["calls"] == 1 else "calls")]
+    if u["tokens_in"] or u["tokens_out"]:
+        parts.append("{:,} tokens".format(u["tokens_in"] + u["tokens_out"]))
+    if u["priced"]:
+        parts.append("$%.4f" % u["cost_usd"])
+    return ", ".join(parts)
+
+
+def _summary(before, results):
+    """One line: how many texts, what failed, and what the judge calls cost."""
+    down = sum(1 for r in results if not r["pass"] and r["judge_available"] is False and not r["blocking"])
+    fail = sum(1 for r in results if not r["pass"]) - down
+    skipped = sum(1 for r in results if r["judge"].get("why") == "nothing to judge")
+    n = len(results)
+    parts = ["%d %s: %d ok" % (n, "text" if n == 1 else "texts", n - fail - down), "%d to fix" % fail]
+    if down:
+        parts.append("%d judge unavailable" % down)
+    if skipped:
+        parts.append("skipped: nothing to judge %d" % skipped)
+    parts.append(_usage(judges.stats_since(before)))
+    return ", ".join(parts)
+
+
+def _print_nits(j):
+    for n in j.get("nits") or []:
+        print('    - [nit] "%s" -> %s' % (n["quote"], n["fix"]))
+
+
 def _judge_label(j):
     if j.get("cached"):
         return "%s %s, cached" % (j.get("backend"), j.get("model"))
     return "%s %s, %ss" % (j.get("backend"), j.get("model"), j.get("latency_s"))
 
 
-def _print_check(res, as_json, show_rewrite=True):
+def _print_check(res, as_json, show_rewrite=True, nits=False):
     if as_json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
@@ -93,10 +121,16 @@ def _print_check(res, as_json, show_rewrite=True):
                 c["quote"], c.get("english_idiom", ""), c.get("intent", ""), c["fix"]))
         for it in j.get("issues") or []:
             print('    - "%s": %s -> %s' % (it["quote"], it["why"], it["fix"]))
+        if nits:
+            _print_nits(j)
         if show_rewrite and not res["pass"] and j.get("rewrite"):
             print("  suggested rewrite:")
             for line in j["rewrite"].splitlines():
                 print("    " + line)
+    elif j.get("why") == "lint block":
+        print("  judge: skipped (fix the lint blocks first, or add --full)")
+    elif j.get("why"):
+        print("  judge: skipped (%s)" % j["why"])
     elif j.get("status") == "skipped":
         print("  judge: skipped (lint only: an audit, not a pass to publish)")
     else:
@@ -107,8 +141,13 @@ def _cmd_check(a):
     _apply_settings(a)
     text = _read_input(a)
     lint_only = _lint_only(a)
-    res = core.check(text, a.kind, _context(a), judge=not lint_only, use_cache=not a.no_cache)
-    _print_check(res, a.json)
+    before = judges.stats()
+    res = core.check(text, a.kind, _context(a), judge=not lint_only, use_cache=not a.no_cache, full=a.full)
+    if a.json:
+        res["usage"] = judges.stats_since(before)
+    _print_check(res, a.json, nits=a.nits)
+    if not a.json and not lint_only:
+        print(_summary(before, [res]))
     return _exit_code(res["pass"], res["judge_available"], lint_only)
 
 
@@ -137,6 +176,7 @@ def _cmd_gate(a):
         sys.stderr.write("[idgate] %s, lint only (no judge, no rewrite), %s\n" % (
             "PASS" if res["pass"] else "FAIL", res["reason"]))
         return _exit_code(res["pass"], None, True)
+    before = judges.stats()
     g = core.gate(text, a.kind, _context(a), rewrite=not a.no_rewrite, max_rounds=a.max_rounds,
                   use_cache=not a.no_cache)
     if a.json:
@@ -147,6 +187,7 @@ def _cmd_gate(a):
         sys.stderr.write("[idgate] %s, rounds=%d, changed=%s, %s\n" % (
             "PASS" if g["passed"] else "FAIL (hold it, do not publish)", g["rounds"],
             g["report"]["changed"], g["report"]["reason"]))
+        sys.stderr.write("[idgate] %s\n" % _usage(judges.stats_since(before)))
     return _exit_code(g["passed"], g["report"]["judge_available"])
 
 
@@ -162,17 +203,24 @@ def _cmd_sweep(a):
     if a.limit:
         files = files[: a.limit]
     lint_only = _lint_only(a)
-    n_fail = n_unavail = 0
-    rows = []
+    paths, items = [], []
     for p in files:
         try:
             with open(p, encoding="utf-8") as fh:
                 body = core.strip_frontmatter(fh.read())
         except (OSError, UnicodeDecodeError) as e:
-            print("SKIP  %s (%s)" % (p, e))
+            if not a.json:
+                print("SKIP  %s (%s)" % (p, e))
             continue
         ctx = dict(_context(a), item_id=os.path.relpath(p, a.dir), source=a.source or "sweep")
-        res = core.check(body, a.kind, ctx, judge=not lint_only, use_cache=not a.no_cache)
+        paths.append(p)
+        items.append({"text": body, "kind": a.kind, "context": ctx})
+    before = judges.stats()
+    results = core.check_many(items, judge=not lint_only, use_cache=not a.no_cache, workers=a.workers,
+                              full=a.full)
+    n_fail = n_unavail = 0
+    rows = []
+    for p, res in zip(paths, results):
         if not res["pass"]:
             if res["judge_available"] is False and not res["blocking"]:
                 n_unavail += 1
@@ -184,12 +232,19 @@ def _cmd_sweep(a):
                      "reason": res["reason"]})
         if not a.json:
             print("%s  %-56s %-9s block=%s" % ("PASS" if res["pass"] else "FAIL", os.path.relpath(p, a.dir)[:56],
-                                              js, ",".join(res["blocking"]) or "-"))
+                                               js, ",".join(res["blocking"]) or "-"))
+            if not res["pass"]:
+                for f in (j.get("calques") or []) + (j.get("issues") or []):
+                    print('      - "%s" -> %s' % (f["quote"][:80], f["fix"][:80]))
+            if a.nits:
+                _print_nits(j)
     if a.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
     else:
         print("\n%d files, %d failed, %d judge unavailable%s" % (
             len(rows), n_fail, n_unavail, " (lint only)" if lint_only else ""))
+        if not lint_only:
+            print(_summary(before, results))
     if n_unavail:
         return 2
     return 1 if n_fail else 0
@@ -223,26 +278,52 @@ def _site_lint(units, show_warn, as_json):
     return 1 if blocks else 0
 
 
-def _run_batch(b, fix, rounds, use_cache):
-    ctx = {"source": "site", "item_id": b["id"], "register": b["register"]}
+def _site_context(b):
+    return {"source": "site", "item_id": b["id"], "register": b["register"]}
+
+
+def _fix_batch(b, rounds, use_cache):
     t0 = time.time()
-    if fix:
-        g = core.gate(b["text"], kind="page", context=ctx, rewrite=True, max_rounds=rounds, use_cache=use_cache)
-        rep = g["report"]
-        last = (rep.get("history") or [{}])[-1]
-        res = {"passed": g["passed"], "reason": rep["reason"], "rounds": g["rounds"],
-               "judge_available": rep.get("judge_available"), "final_text": g["final_text"],
-               "changed": g["final_text"] != b["text"], "score": (last.get("judge") or {}).get("score"),
-               "blocking": last.get("blocking"), "issues": (last.get("judge") or {}).get("issues"),
-               "calques": (last.get("judge") or {}).get("calques")}
-    else:
-        r = core.check(b["text"], kind="page", context=ctx, use_cache=use_cache)
-        j = r.get("judge") or {}
-        res = {"passed": r["pass"], "reason": r["reason"], "rounds": 0, "judge_available": r.get("judge_available"),
-               "final_text": b["text"], "changed": False, "score": j.get("score"), "blocking": r.get("blocking"),
-               "issues": j.get("issues"), "calques": j.get("calques"), "rewrite": j.get("rewrite")}
-    res["secs"] = round(time.time() - t0, 1)
-    return res
+    g = core.gate(b["text"], kind="page", context=_site_context(b), rewrite=True, max_rounds=rounds,
+                  use_cache=use_cache, full=True)
+    rep = g["report"]
+    last = (rep.get("history") or [{}])[-1]
+    j = last.get("judge") or {}
+    return {"passed": g["passed"], "reason": rep["reason"], "rounds": g["rounds"],
+            "judge_available": rep.get("judge_available"), "final_text": g["final_text"],
+            "changed": g["final_text"] != b["text"], "score": j.get("score"), "blocking": last.get("blocking"),
+            "issues": j.get("issues"), "calques": j.get("calques"), "nits": j.get("nits"),
+            "secs": round(time.time() - t0, 1)}
+
+
+def _site_results(batches, a):
+    """Yield (batch, result). Checking shares judge calls (check_many); --fix repairs the
+    batches one by one, in parallel. A lint block in one string must not hide what the judge
+    finds in the other strings of a batch, so every batch is judged (full)."""
+    if not a.fix:
+        t0 = time.time()
+        results = core.check_many(
+            [{"text": b["text"], "kind": "page", "context": _site_context(b)} for b in batches],
+            use_cache=not a.no_cache, workers=a.workers, full=True)
+        secs = round(time.time() - t0, 1)
+        for b, r in zip(batches, results):
+            j = r["judge"]
+            yield b, {"passed": r["pass"], "reason": r["reason"], "rounds": 0, "secs": secs,
+                      "judge_available": r["judge_available"], "final_text": b["text"], "changed": False,
+                      "score": j.get("score"), "blocking": r["blocking"], "issues": j.get("issues"),
+                      "calques": j.get("calques"), "nits": j.get("nits")}
+        return
+
+    def work(b):
+        try:
+            return b, _fix_batch(b, a.rounds, not a.no_cache)
+        except Exception as e:  # noqa: BLE001  fail-closed
+            return b, {"passed": False, "reason": "error: %s: %s" % (type(e).__name__, e),
+                       "judge_available": False, "final_text": b["text"], "changed": False}
+
+    with ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
+        for fut in as_completed([ex.submit(work, b) for b in batches]):
+            yield fut.result()
 
 
 def _cmd_site(a):
@@ -265,51 +346,37 @@ def _cmd_site(a):
         len(files), len(units), len(batches), sum(len(b["text"]) for b in batches)), flush=True)
     if a.plan or not batches:
         return 0
-    lock = threading.Lock()
     rows, rewrites = [], []
-    done = [0]
-
-    def work(b):
-        try:
-            return b, _run_batch(b, a.fix, a.rounds, not a.no_cache)
-        except Exception as e:  # noqa: BLE001  fail-closed
-            return b, {"passed": False, "reason": "error: %s: %s" % (type(e).__name__, e),
-                       "judge_available": False, "final_text": b["text"], "changed": False}
-
-    with ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
-        futs = [ex.submit(work, b) for b in batches]
-        for fut in as_completed(futs):
-            b, res = fut.result()
-            row = {k: res.get(k) for k in ("passed", "reason", "rounds", "score", "judge_available", "secs",
-                                            "blocking", "issues")}
-            row.update(id=b["id"], group=b["group"], chars=len(b["text"]), unresolved=[])
-            if res.get("changed"):
-                parts, why = site.split_back(b, res["final_text"])
-                if parts is None:
-                    row["unresolved"] = [it["text"][:200] for it in b["items"]]
-                    row["reason"] += " | cannot map back: " + why
-                else:
-                    for it, new in zip(b["items"], parts):
-                        if new is None:
-                            row["unresolved"].append(it["text"][:200])
-                            continue
-                        if site._norm(new) == site._norm(it["text"]):
-                            continue
-                        for u in it["units"]:
-                            rewrites.append({"id": u["id"], "file": u["file"], "from": u["judgeText"], "to": new,
-                                             "batch": b["id"], "batch_passed": res["passed"]})
-            with lock:
-                rows.append(row)
-                done[0] += 1
-                st = "PASS" if res["passed"] else ("JUDGE-DOWN" if res.get("judge_available") is False else "FAIL")
-                print("[%d/%d] %-10s %-50s score=%s rounds=%s %ss %s" % (
-                    done[0], len(batches), st, b["id"][:50], res.get("score"), res.get("rounds"), res.get("secs"),
-                    "" if res["passed"] else res["reason"][:120]), flush=True)
-                if not res["passed"] and not a.fix:
-                    for c in res.get("calques") or []:
-                        print('         - [calque] "%s" (%s) -> %s' % (c["quote"][:80], c.get("english_idiom", ""), c["fix"][:80]))
-                    for it in res.get("issues") or []:
-                        print('         - "%s": %s -> %s' % (it["quote"][:80], it["why"], it["fix"][:80]))
+    before = judges.stats()
+    for b, res in _site_results(batches, a):
+        row = {k: res.get(k) for k in ("passed", "reason", "rounds", "score", "judge_available", "secs",
+                                        "blocking", "issues")}
+        row.update(id=b["id"], group=b["group"], chars=len(b["text"]), unresolved=[])
+        if res.get("changed"):
+            parts, why = site.split_back(b, res["final_text"])
+            if parts is None:
+                row["unresolved"] = [it["text"][:200] for it in b["items"]]
+                row["reason"] += " | cannot map back: " + why
+            else:
+                for it, new in zip(b["items"], parts):
+                    if new is None:
+                        row["unresolved"].append(it["text"][:200])
+                        continue
+                    if site._norm(new) == site._norm(it["text"]):
+                        continue
+                    for u in it["units"]:
+                        rewrites.append({"id": u["id"], "file": u["file"], "from": u["judgeText"], "to": new,
+                                         "batch": b["id"], "batch_passed": res["passed"]})
+        rows.append(row)
+        st = "PASS" if res["passed"] else ("JUDGE-DOWN" if res.get("judge_available") is False else "FAIL")
+        print("[%d/%d] %-10s %-50s score=%s rounds=%s %ss %s" % (
+            len(rows), len(batches), st, b["id"][:50], res.get("score"), res.get("rounds"), res.get("secs"),
+            "" if res["passed"] else res["reason"][:120]), flush=True)
+        if not res["passed"] and not a.fix:
+            for c in res.get("calques") or []:
+                print('         - [calque] "%s" (%s) -> %s' % (c["quote"][:80], c.get("english_idiom", ""), c["fix"][:80]))
+            for it in res.get("issues") or []:
+                print('         - "%s": %s -> %s' % (it["quote"][:80], it["why"], it["fix"][:80]))
 
     applied, skipped = [], []
     if a.fix and rewrites:
@@ -325,9 +392,24 @@ def _cmd_site(a):
     print("[idgate] %d batches: %d passed, %d failed, %d judge unavailable%s" % (
         len(rows), len(rows) - n_fail, n_fail - n_dead, n_dead,
         ", %d strings rewritten in place, %d skipped" % (len(applied), len(skipped)) if a.fix else ""), flush=True)
+    print("[idgate] %s" % _usage(judges.stats_since(before)))
     if n_dead:
         return 2
     return 1 if n_fail else 0
+
+
+def _cmd_cache(a):
+    _apply_settings(a)
+    d = core.SETTINGS.data_dir
+    if a.action == "clear":
+        print("[idgate] cache cleared: %d verdicts removed" % cache.clear(d))
+        return 0
+    st = cache.stats(d)
+    if a.json:
+        print(json.dumps(st, ensure_ascii=False, separators=(",", ":")))
+    else:
+        print("%d verdicts, %.1f KB, %s" % (st["entries"], st["bytes"] / 1024.0, st["path"]))
+    return 0
 
 
 def _cmd_mode(a):
@@ -351,8 +433,8 @@ def build_parser():
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def judge_opts(p):
-        p.add_argument("--judge", choices=judges.BACKENDS, help="judge backend (default claude-cli, env IDGATE_JUDGE)")
-        p.add_argument("--model", help="judge model (default: sonnet for claude-cli, claude-sonnet-5 for anthropic-api)")
+        p.add_argument("--judge", choices=judges.BACKENDS, help="judge backend (default auto, env IDGATE_JUDGE)")
+        p.add_argument("--model", help="judge model (default: sonnet for claude-cli, claude-sonnet-5-5 for anthropic-api)")
         p.add_argument("--judge-cmd", help="shell command for --judge command: prompt on stdin, JSON on stdout")
         p.add_argument("--timeout", type=int, help="judge timeout in seconds (default 240)")
         p.add_argument("--no-cache", action="store_true", help="ask the judge again even when a verdict is cached")
@@ -374,7 +456,13 @@ def build_parser():
         p.add_argument("--data-dir", help="cache, log and mode file (default .idgate, env IDGATE_DATA_DIR)")
         p.add_argument("--json", action="store_true", help="full result as JSON")
 
+    def report_opts(p):
+        p.add_argument("--full", action="store_true", help="judge a text even when lint blocks it")
+        p.add_argument("--nits", action="store_true", help="also print nits (taste, never a fail)")
+        p.add_argument("--workers", type=int, default=4, help="judge calls run in parallel")
+
     p = sub.add_parser("check", help="lint and judge one text")
+    report_opts(p)
     text_opts(p)
     judge_opts(p)
     p.add_argument("--lint-only", action="store_true", help="no judge: an audit, not a pass to publish")
@@ -395,6 +483,7 @@ def build_parser():
     p = sub.add_parser("sweep", help="check every file in a folder, one file = one text")
     text_opts(p, needs_input=False)
     judge_opts(p)
+    report_opts(p)
     p.add_argument("--dir", required=True)
     p.add_argument("--glob", default="*.md")
     p.add_argument("--limit", type=int, default=0)
@@ -421,6 +510,12 @@ def build_parser():
     p.add_argument("--data-dir")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=_cmd_site)
+
+    p = sub.add_parser("cache", help="verdict cache: stats or clear")
+    p.add_argument("action", choices=("stats", "clear"))
+    p.add_argument("--data-dir")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=_cmd_cache)
 
     p = sub.add_parser("mode", help="print the active mode: enforce or shadow")
     p.add_argument("--data-dir")

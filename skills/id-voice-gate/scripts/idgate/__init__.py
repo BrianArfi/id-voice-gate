@@ -11,7 +11,7 @@
 __version__ = "2.0.0"
 
 from .core import (  # noqa: E402,F401
-    KINDS, REGISTERS, SETTINGS, EXTRA_CHECKS, check, gate, lint, blocking, rewrite_problems,
+    KINDS, REGISTERS, SETTINGS, EXTRA_CHECKS, check, check_many, gate, lint, blocking, rewrite_problems,
     detect_register, register_checker, mode, list_guides, guide_path, build_judge_prompt,
 )
 from .judges import JudgeUnavailable  # noqa: E402,F401
