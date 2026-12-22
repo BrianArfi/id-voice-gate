@@ -598,10 +598,10 @@ def build_parser():
     p.add_argument("--lint-only", action="store_true")
     p.set_defaults(fn=_cmd_sweep)
 
-    p = sub.add_parser("site", help="scan a site or app: md, txt, html, JSON locales (and TS/TSX strings)")
+    p = sub.add_parser("site", help="scan a site or app: md, html, locale files, subtitles (and TS/TSX)")
     p.add_argument("paths", nargs="+", help="files or folders")
     judge_opts(p)
-    p.add_argument("--include-ts", action="store_true", help="also string literals in .ts .tsx .js .jsx .mjs")
+    p.add_argument("--include-ts", action="store_true", help="also string literals in .ts .tsx .js .jsx .mjs, and JSX text")
     p.add_argument("--exclude", action="append", help="glob of files to skip, relative path (repeatable)")
     p.add_argument("--only", help="regex on file path")
     p.add_argument("--lint-only", action="store_true")

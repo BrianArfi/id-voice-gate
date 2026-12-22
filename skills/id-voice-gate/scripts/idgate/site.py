@@ -1,7 +1,7 @@
 """Site and locale mode: find every Indonesian string in a project, judge it in
 batches, and write accepted rewrites back into the source files.
 
-A "unit" is one string a reader sees: a markdown or text file, a string in a JSON
+A "unit" is one string a reader sees (app and subtitle formats: see formats.py): a markdown or text file, a string in a JSON
 locale file, a run of text inside an HTML element (inline tags kept as <0>..</0>,
 other markup as {expr_a}), an HTML attribute (alt, title, aria-label, placeholder,
 meta description), and with --include-ts a string literal in TS/TSX/JS/JSX.
@@ -22,6 +22,8 @@ import json
 import os
 import re
 from collections import Counter, OrderedDict, defaultdict
+
+from . import formats
 
 BATCH_CHARS = 6000
 SHARED_MIN_FILES = 4
@@ -178,13 +180,14 @@ def _get_at(obj, path):
 
 
 def json_units(file, src):
+    body = src.lstrip("\ufeff")
     try:
-        parsed = json.loads(src)
+        parsed = json.loads(body)
     except ValueError:
         return []
     all_id = _is_id_locale(file)
     units = []
-    for s in json_strings(src):
+    for s in json_strings(body, len(src) - len(body)):
         key = s["path"][-1] if s["path"] else None
         parent_key = s["path"][-2] if len(s["path"]) > 1 else None
         if isinstance(key, str) and (key.startswith("$") or key.startswith("_")):
@@ -475,15 +478,19 @@ def units_for_file(file, src, include_ts=False):
         units = html_units(file, src)
     elif include_ts and low.endswith(TS_EXT) and not low.endswith(".d.ts"):
         units = ts_units(file, src)
+        if low.endswith(formats.JSX_EXT):
+            jsx = formats.jsx_units(file, src)
+            # a quoted word inside JSX text is part of that text, not its own string
+            units = [u for u in units if not any(j["start"] <= u["start"] < j["end"] for j in jsx)] + jsx
     else:
-        units = []
+        units = formats.units(file, src)
     for u in units:
         u["id"] = "%s#%d" % (u["file"], u["start"])
     return units
 
 
 def walk(paths, include_ts=False, exclude=()):
-    exts = TEXT_EXT + HTML_EXT + JSON_EXT + (TS_EXT if include_ts else ())
+    exts = TEXT_EXT + HTML_EXT + JSON_EXT + formats.EXT + (TS_EXT if include_ts else ())
     out = []
     for p in paths:
         if os.path.isfile(p):
@@ -511,8 +518,7 @@ def extract(files, include_ts=False):
     units = []
     for f in files:
         try:
-            with open(f, encoding="utf-8", newline="") as fh:
-                src = fh.read()
+            src = formats.read_src(f)[0]
         except (OSError, UnicodeDecodeError):
             continue
         units.extend(units_for_file(f, src, include_ts))
@@ -680,10 +686,12 @@ def _render_parts(unit, new_judge):
     return out
 
 
-def render_unit(unit, new_judge):
+def render_unit(unit, new_judge, src=""):
     """-> replacement for src[unit.start:unit.end], or None when it cannot be placed safely."""
     k = unit["kind"]
     if k == "json":
+        if formats.placeholders(unit["judgeText"]) != formats.placeholders(new_judge):
+            return None
         return json.dumps(new_judge, ensure_ascii=False)
     if k == "attr":
         return _enc_attr(new_judge)
@@ -693,7 +701,7 @@ def render_unit(unit, new_judge):
         return new_judge.rstrip("\n") + "\n"
     if k == "html":
         return _render_parts(unit, new_judge)
-    return None
+    return formats.render(unit, new_judge, src)
 
 
 def apply_rewrites(rewrites, include_ts=True):
@@ -704,8 +712,7 @@ def apply_rewrites(rewrites, include_ts=True):
         by_file[r["file"]].append(r)
     applied, skipped = [], []
     for file, lst in by_file.items():
-        with open(file, encoding="utf-8", newline="") as fh:
-            src = fh.read()
+        src, encoding = formats.read_src(file)
         units = {u["id"]: u for u in units_for_file(file, src, include_ts)}
         edits = []
         for r in lst:
@@ -713,7 +720,7 @@ def apply_rewrites(rewrites, include_ts=True):
             if not u or u["judgeText"] != r["from"]:
                 skipped.append({"id": r["id"], "why": "unit changed since it was read"})
                 continue
-            rep = render_unit(u, r["to"])
+            rep = render_unit(u, r["to"], src)
             if rep is None:
                 skipped.append({"id": r["id"], "why": "placeholder structure changed, or unsafe characters"})
                 continue
@@ -722,8 +729,7 @@ def apply_rewrites(rewrites, include_ts=True):
         for start, end, rep, _r in edits:
             src = src[:start] + rep + src[end:]
         if edits:
-            with open(file, "w", encoding="utf-8", newline="") as fh:
-                fh.write(src)
+            formats.write_src(file, src, encoding)
         after = {_norm(u["judgeText"]) for u in units_for_file(file, src, include_ts)}
         for _s, _e, _rep, r in edits:
             want = _norm(r["to"])
