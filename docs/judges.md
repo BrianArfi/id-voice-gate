@@ -2,56 +2,99 @@
 
 [Back to the README](../README.md)
 
-The judge is the part that hears whether a sentence sounds native. Pick a backend with `--judge` or `IDGATE_JUDGE`. Every backend gets the same prompt: the full style guide, the lint findings, the text, and the rules for a safe rewrite. Every backend fails closed.
+The tool has two parts. **Lint** is a set of fixed rules that run on your machine. The **judge** is a language model that hears if a sentence sounds native. Pick a judge with `--judge` or `IDGATE_JUDGE`.
 
-| Backend | Needs | Default model | Use it when |
-| :--- | :--- | :--- | :--- |
-| `claude-cli` (default) | [Claude Code](https://claude.com/claude-code) installed and logged in | `sonnet` | You already use Claude Code. No API key, runs on your subscription |
-| `anthropic-api` | `ANTHROPIC_API_KEY` | `claude-sonnet-5` | CI, servers, anywhere without a logged-in CLI |
-| `command` | any command | your choice | A local model, another provider, a proxy, or a fake judge in tests |
-| `none` | nothing | | Lint only. Every result says so, and it never counts as a pass to publish |
+## Backends
 
-`--model` or `IDGATE_MODEL` overrides the model for any backend.
+| Backend | Needs | Where the text goes |
+| :--- | :--- | :--- |
+| `auto` (default) | one of the backends below | to the backend it picks |
+| `claude-cli` | Claude Code, logged in | Anthropic, on your login |
+| `codex-cli` | Codex CLI, logged in | OpenAI, on your login |
+| `anthropic-api` | `ANTHROPIC_API_KEY` | Anthropic, or `ANTHROPIC_BASE_URL` |
+| `openai-compatible` | `IDGATE_BASE_URL`, `IDGATE_MODEL`, `IDGATE_API_KEY` if your server wants one | the server at `IDGATE_BASE_URL` |
+| `gemini-cli` | Gemini CLI, logged in | Google, on your login |
+| `command` | `--judge-cmd` or `IDGATE_JUDGE_CMD` | wherever your command sends it |
+| `none` | nothing | nowhere. Lint only, never a pass to publish |
 
-## claude-cli
+Run `idgate doctor` to see which backend `auto` picks. `idgate doctor --call` also sends one tiny test request.
+
+The default model is `sonnet` for `claude-cli` and `claude-sonnet-5-5` for `anthropic-api`. Change it with `--model` or `IDGATE_MODEL`. `CLAUDE_BIN`, `CODEX_BIN` and `GEMINI_BIN` set the path of a CLI. `--timeout` sets the seconds to wait (default 240).
+
+The `claude-cli` judge runs with no tools, no MCP servers, no settings and no slash commands, in an empty folder. Your project instructions do not reach it.
+
+Every backend fails closed: if there is no answer, the exit code is 2 and you hold the text.
+
+## Measured
+
+The set is 48 made-up texts that ship in the repo: 24 translated and 24 natural.
+
+| Setup | Tokens per text | Cost per text | Time per text | Translated caught | Natural blocked |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1.1.0, Sonnet 5.5, one text per call | 52,786 | $0.155 | 5.1 s | not measured | not measured |
+| 2.0.0, Sonnet 5.5, up to 12 per call | about 870 | $0.0018 to $0.0041 | 0.2 to 0.3 s | 166 of 168 (7 runs) | 0 of 168 |
+| 2.0.0, Haiku 5.5 | about 1,150 | $0.0002 to $0.0003 | 0.4 to 0.5 s | 66 of 72 (3 runs) | 0 of 72 |
+| Lint alone, no model | 0 | $0 | not measured | 5 of 24 | 1 of 24 |
+
+- The 1.1.0 row is the average of 6 texts, through Claude Code.
+- The Sonnet cost is lower with a warm prompt cache and higher with a cold one.
+- The time per text is low because calls run in parallel.
+- A cheaper model misses a little more. Haiku missed the same two texts in each run.
+- Limits: the set is small, the runs were on one machine, and the same people wrote and labelled the texts.
+
+## Test your own judge
 
 ```bash
-idgate check --text "Gak ribet."                # uses `claude` on PATH
-CLAUDE_BIN=/opt/claude/bin/claude idgate check --file draft.md
+idgate bench                                  # the 48 shipped texts
+idgate bench --model haiku                    # a cheaper model
+idgate bench --set my_texts.jsonl             # your own texts
 ```
 
-Runs `claude -p` with the prompt on stdin, tools disabled, in a neutral working directory so your project's `CLAUDE.md` does not reach the judge. A typical check takes 6 to 10 seconds. If `claude` is missing or logged out, the result is `judge_unavailable` and exit 2.
+`bench` calls the judge, so it costs tokens. It reports texts caught, false alarms, tokens and cost. One line of your own set is `{"id": "a1", "text": "...", "bad": [...]}`. A natural text has an empty `bad` list. Exit code 2 means some text got no verdict.
 
-## anthropic-api
+Do this before you trust a new model or a local model as a gate.
 
-```bash
-export ANTHROPIC_API_KEY=...        # from your secret store, never committed
-idgate check --judge anthropic-api --file draft.md
-```
+## Batches
 
-Plain `urllib` against the Messages API, no SDK. `ANTHROPIC_BASE_URL` points it at a proxy. `IDGATE_MAX_TOKENS` (default 8192) caps the answer, which holds the full rewrite.
+The judge gets up to 12 texts or 6,000 characters in one call. Texts are grouped by register (casual or formal). A text over 2,500 characters is split into paragraph groups.
 
-## command
-
-The command gets the whole prompt on stdin and must print one JSON object:
+The system prompt is the style guide and the calque rules. A calque is an English idiom translated word for word. The user message is a JSON list:
 
 ```json
-{"natural": false, "score": 2, "calques": [], "issues": [{"quote": "Tiga langkah, udah.", "why": "punchline iklan", "fix": "Cuma tiga langkah."}], "rewrite": "Cuma tiga langkah."}
+[{"i": 1, "kind": "post", "text": "Di penghujung hari, ini soal konsistensi."}]
+```
+
+The answer has one item per text. Each flag is a short list:
+
+```json
+{"r": [{"i": 1, "ok": false,
+        "calque": [["Di penghujung hari", "at the end of the day", "Ujung-ujungnya"]],
+        "stop": [],
+        "nit": []}]}
+```
+
+| Field | Items | Effect |
+| :--- | :--- | :--- |
+| `calque` | `[quote, idiom, fix]` | the text fails |
+| `stop` | `[quote, why, fix]` | the text fails |
+| `nit` | `[quote, fix]` | never fails, shown with `--nits` |
+
+A text missing from the answer is asked once more. If it is still missing, its result is "judge unavailable". The score comes from the flags. A batch answer has no full rewrite. `gate` asks for one only when putting the fixes in place is not enough.
+
+## Command judge
+
+By default a `command` judge gets one text per call. It reads the prompt on stdin and prints one JSON object:
+
+```json
+{"natural": false, "score": 2, "calques": [], "issues": [{"quote": "Tiga langkah, udah.", "why": "gaya slogan iklan", "fix": "Cuma tiga langkah."}], "rewrite": "Cuma tiga langkah."}
 ```
 
 ```bash
 idgate check --judge command --judge-cmd "ollama run qwen3:32b" --file draft.md
-IDGATE_JUDGE=command IDGATE_JUDGE_CMD="python3 my_judge.py" idgate site locales
 ```
 
-`calques` is optional: an answer without it, as written by a 1.0 judge, counts as no calques. Add it when your judge can do the back-translation test ([how it works](how-it-works.md#calques-of-english-idioms)); each item is `{quote, english_idiom, intent, fix}`.
+Set `IDGATE_JUDGE_CMD_FORMAT=batch` if your command can read and answer the batch format above. [`tests/fake_judge.py`](../tests/fake_judge.py) is a full offline example.
 
-Exit code other than 0, or output with no JSON object, is `judge_unavailable`. One retry is made when the output is not valid JSON. [`tests/fake_judge.py`](../tests/fake_judge.py) is a complete offline example.
+## The judge is a model
 
-A smaller model is a weaker ear. Check its verdicts against a set of texts you already know are good and bad before you trust it as a gate.
-
-## How strict is the judge?
-
-Strict on purpose. In the real run recorded for the README, the default judge failed `Tiga langkah, udah.` with score 2 and passed a hand-written three-line post with score 5. It also, on one run, failed a bare `Cuma tiga langkah.` with no context around it as a slogan. A judge that occasionally holds a fine line costs a rewrite round; a judge that lets translated copy through costs readers. When it holds something you are sure is natural, publish it by hand and add the case to your own tests.
-
-The judge is a model, so two runs can word their issues differently. The cache makes a verdict stable for the same text, guide and model.
+Two runs can word their findings differently, and it can be wrong. The cache keeps a verdict stable for the same text, guide, model and settings. When you are sure a held sentence is natural, publish it by hand and add it to your own test set.
